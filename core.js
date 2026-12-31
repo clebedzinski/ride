@@ -1,0 +1,339 @@
+// Ride engine: layers, clips, patterns and mixing. No screen code in here.
+const RideCore = (() => {
+  "use strict";
+  const HZ = 50;          // how finely every effect is worked out (steps per second)
+  const EPS = 1e-4;
+
+  // Every effect a layer can drive. "full" is what 100% strength means.
+  const OUTS = {
+    pitch:  { name: "Tilt F/B", bi: true,  full: 60,  unit: "°", color: "#ff6b1a", start: 20 / 60 },
+    roll:   { name: "Lean L/R",      bi: true,  full: 60,  unit: "°", color: "#f5b83d", start: 20 / 60 },
+    yaw:    { name: "Swivel",        bi: true,  full: 180, unit: "°", color: "#c58bff", start: 45 / 180 },
+    shock:  { name: "Shock",         bi: false, full: 100, unit: "%", color: "#ff5c74", start: 0.9 },
+    rumble: { name: "Rumble",        bi: false, full: 100, unit: "%", color: "#3ddc97", start: 0.8 },
+    wind:   { name: "Wind",          bi: false, full: 100, unit: "%", color: "#00d2ff", start: 0.8 },
+    strobe: { name: "Strobe",        bi: false, full: 100, unit: "%", color: "#f4f7ff", start: 1 }
+  };
+
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const frac = x => x - Math.floor(x);
+  const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+  const bump = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+  let idN = 0;
+  const newId = p => p + Date.now().toString(36) + (idN++).toString(36) + Math.floor(Math.random() * 1296).toString(36);
+  // Same seed + same step = same number, so a ride plays back identically every time.
+  function hash(seed, i) {
+    let h = (seed | 0) ^ Math.imul((i | 0) + 0x9e3779b9, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function noise(seed, x) { const i = Math.floor(x), f = smooth(x - i); return (hash(seed, i) * (1 - f) + hash(seed, i + 1) * f) * 2 - 1; }
+  function keys(list, u) {
+    if (u <= list[0][0]) return list[0][1];
+    for (let i = 1; i < list.length; i++) if (u <= list[i][0]) {
+      const [a, x] = list[i - 1], [b, y] = list[i];
+      return x + (y - x) * smooth((u - a) / (b - a || 1));
+    }
+    return list[list.length - 1][1];
+  }
+
+  // Patterns: u = progress 0..1, t = seconds, p = { L: length, seed, bi: on a tilt layer? }
+  // "mid" patterns swing around the middle; on tilt layers they go both ways.
+  const curve = (name, list, mid) => ({ name, group: "Curves", len: 4, mid, f: u => keys(list, u) });
+  const PATTERNS = {
+    steady:  { name: "Steady", group: "Curves", len: 3, f: () => 1 },
+    ramp:    curve("Ramp Up", [[0, 0], [0.25, 0], [0.7, 1], [1, 1]]),
+    ease:    curve("Ease Off", [[0, 1], [0.3, 1], [0.75, 0], [1, 0]]),
+    spike:   curve("Spike", [[0, 0], [0.22, 0], [0.5, 1], [0.78, 0], [1, 0]]),
+    float:   curve("Float", [[0, 1], [0.18, 1], [0.5, 0], [0.82, 1], [1, 1]]),
+    rise:    curve("Rise and Dip", [[0, 0.5], [0.2, 1], [0.62, 0], [1, 0.5]], true),
+    double:  curve("Double Peak", [[0, 0.5], [0.27, 1], [0.5, 0], [0.73, 1], [1, 0.5]], true),
+
+    heartbeat: { name: "Heartbeat", group: "Rhythm", len: 6, f: (u, t) => { const x = frac(t * 1.15); return Math.min(1, bump(x, 0.1, 0.055) + 0.7 * bump(x, 0.33, 0.06)); } },
+    stutter:   { name: "Stutter", group: "Rhythm", len: 2, f: (u, t) => frac(t * 7) < 0.5 ? 1 : 0 },
+    step:      { name: "Stutter Step", group: "Rhythm", len: 4, f: (u, t) => [1, 0, 1, 1, 0, 1, 0, 0][Math.floor(t * 7) % 8] },
+    alarm:     { name: "Alarm Clock", group: "Rhythm", len: 5, f: (u, t) => { const x = frac(t); return x < 0.56 && frac(x / 0.14) < 0.55 ? 1 : 0; } },
+    wobble:    { name: "Dubstep Wobble", group: "Rhythm", len: 6, f: (u, t) => { const b = Math.floor(t * 2), r = [2, 4, 3, 8, 6, 2, 12, 4][b % 8]; return 0.5 - 0.5 * Math.cos(Math.PI * r * frac(t * 2)); } },
+    chain:     { name: "Chain Lift", group: "Rhythm", len: 6, f: (u, t) => 0.22 + (frac(t * 5) < 0.28 ? 0.78 : 0) },
+    train:     { name: "Train Tracks", group: "Rhythm", len: 6, f: (u, t) => { const x = frac(t * 1.5); return Math.min(1, bump(x, 0.1, 0.05) + 0.8 * bump(x, 0.28, 0.05)); } },
+    gun:       { name: "Machine Gun", group: "Rhythm", len: 2, f: (u, t) => frac(t * 11) < 0.5 ? 1 : 0 },
+
+    quake:   { name: "Earthquake", group: "Nature", len: 6, signed: true, f: (u, t, p) => { const e = keys([[0, 0], [0.15, 1], [0.6, 0.9], [1, 0]], u), n = noise(p.seed, t * 13); return e * (p.bi ? n : 0.35 + 0.65 * Math.abs(n)); } },
+    bolt:    { name: "Lightning", group: "Nature", len: 2.5, f: (u, t, p) => { const c = Math.floor(t / 2.5), x = t - c * 2.5 - (c ? hash(p.seed, c) * 0.8 : 0); return x < 0 ? 0 : x < 0.07 ? 1 : x < 0.13 ? 0 : x < 0.18 ? 0.7 : x < 0.25 ? 0 : x < 0.5 ? 1 - (x - 0.25) * 3 : 0; } },
+    tornado: { name: "Tornado", group: "Nature", len: 8, signed: true, f: (u, t, p) => { const e = keys([[0, 0.1], [0.6, 1], [0.8, 1], [1, 0]], u), s = Math.sin(Math.PI * 2 * (0.4 * t + 0.6 * t * u)); return e * (p.bi ? s : 0.6 + 0.25 * s + 0.15 * noise(p.seed, t * 9)); } },
+    ocean:   { name: "Ocean Swell", group: "Nature", len: 12, signed: true, f: (u, t, p) => p.bi ? Math.sin(Math.PI * t / 2) : 0.5 - 0.5 * Math.cos(Math.PI * t / 2) },
+    thunder: { name: "Rolling Thunder", group: "Nature", len: 5, f: (u, t, p) => { let v = 0; for (let i = 0; i < 8; i++) { const s = i * 0.9 + hash(p.seed, i) * 0.6, x = t - s; if (x > 0 && x < 3) v += (1 - i * 0.09) * Math.exp(-x * 1.8) * (0.55 + 0.45 * noise(p.seed + 5, t * 11)); } return Math.min(1, v) * (1 - smooth((u - 0.75) * 4)); } },
+
+    build:   { name: "Buildup", group: "Suspense", len: 8, f: (u, t, p) => { const T = p.T || p.L; return (0.2 + 0.8 * u) * (frac(2 * t + 6 * t * t / Math.max(T, 0.1)) < 0.5 ? 1 : 0.15); } },
+    dread:   { name: "Creeping Dread", group: "Suspense", len: 12, f: (u, t, p) => { const c = Math.floor(t / 1.7), jolt = hash(p.seed, c) > 0.72 - u * 0.35 ? bump(t - c * 1.7, 0.6, 0.07) : 0; return Math.min(1, (0.12 + 0.6 * u * u) * (0.65 + 0.35 * Math.sin(t * 2.4)) + jolt * (0.4 + 0.6 * u)); } },
+    fake:    { name: "Fake-Out", group: "Suspense", len: 8, f: u => u < 0.52 ? 0.85 * smooth(u / 0.52) : u < 0.84 ? 0 : u < 0.9 ? 1 : 1 - (u - 0.9) * 8 },
+    power:   { name: "Power Failure", group: "Suspense", len: 5, f: (u, t, p) => u > 0.82 ? 0 : hash(p.seed, Math.floor(t * 12)) < u * 0.9 ? 0.05 : 1 - u * 0.35 },
+    breath:  { name: "Last Breath", group: "Suspense", len: 14, f: (u, t, p) => { if (u > 0.88) return 0; const x = frac(1.4 * t - 0.6 * t * t / Math.max(p.T || p.L, 0.1)); return (1 - u * 0.6) * Math.min(1, bump(x, 0.1, 0.055) + 0.7 * bump(x, 0.33, 0.06)); } }
+  };
+
+  // One tap adds several matching clips on several layers.
+  const SCENES = {
+    drop:   { name: "Big Drop", len: 11, note: "climb, hang, plunge", clips: [
+      { out: "pitch", at: 0, len: 5, pat: "ramp", str: 25 / 60 }, { out: "rumble", at: 0, len: 5, pat: "chain", str: 0.45 },
+      { out: "pitch", at: 5.9, len: 3.6, pat: "spike", str: 50 / 60, flip: true }, { out: "wind", at: 6, len: 4.5, pat: "spike", str: 1 },
+      { out: "rumble", at: 6.8, len: 3, pat: "steady", str: 0.8, rand: 0.4 }, { out: "shock", at: 8.9, len: 0.2, pat: "steady", str: 1 }] },
+    strike: { name: "Lightning Strike", len: 6, note: "flash, wait, thunder, gust", clips: [
+      { out: "strobe", at: 0, len: 0.55, pat: "bolt", str: 1 }, { out: "shock", at: 0.9, len: 0.2, pat: "steady", str: 0.8 },
+      { out: "rumble", at: 0.9, len: 4.5, pat: "thunder", str: 0.95 }, { out: "wind", at: 0.8, len: 4, pat: "ease", str: 0.7 }] },
+    quake:  { name: "Big Quake", len: 7, note: "everything shakes", clips: [
+      { out: "rumble", at: 0, len: 7, pat: "quake", str: 1 }, { out: "pitch", at: 0.3, len: 6, pat: "quake", str: 8 / 60 },
+      { out: "roll", at: 0.3, len: 6, pat: "quake", str: 10 / 60 }, { out: "shock", at: 1.6, len: 0.2, pat: "steady", str: 0.9 }, { out: "shock", at: 3.4, len: 0.2, pat: "steady", str: 0.7 }] },
+    twister:{ name: "Twister", len: 10, note: "spinning and howling", clips: [
+      { out: "wind", at: 0, len: 10, pat: "tornado", str: 1 }, { out: "yaw", at: 0.5, len: 9, pat: "tornado", str: 0.6 },
+      { out: "roll", at: 1, len: 8, pat: "tornado", str: 14 / 60 }, { out: "rumble", at: 1, len: 8.5, pat: "tornado", str: 0.7 }] },
+    haunt:  { name: "Haunted Hallway", len: 14, note: "dread, blackout, heartbeat", clips: [
+      { out: "rumble", at: 0, len: 6, pat: "dread", str: 0.8 }, { out: "strobe", at: 4.5, len: 2, pat: "power", str: 0.8 },
+      { out: "shock", at: 6.5, len: 0.2, pat: "steady", str: 1 }, { out: "rumble", at: 7.2, len: 6.8, pat: "breath", str: 0.9 }] }
+  };
+
+  // ---------- clips and layers ----------
+  // A clip shows a window onto its source: source time = s0 + local time * k.
+  function makeClip(o) {
+    const c = Object.assign({ id: newId("c"), start: 0, len: 2, s0: 0, k: 1, str: 1, pic: 1, seat: 1, route: "both", lead: 0,
+      speed: 1, rand: 0, chop: 0, soft: 0, flip: false, mode: "mix", seed: Math.floor(Math.random() * 1e9) }, o);
+    if (c.pat && c.pl == null) c.pl = c.len * c.k;
+    return c;
+  }
+  const isWhole = c => c.pat && c.s0 < EPS && Math.abs(c.len * c.k - c.pl) < 0.01;
+  function makeLayer(out, o) { return Object.assign({ id: newId("l"), out, name: OUTS[out].name, mute: false, solo: false, lock: false, fold: false, clips: [] }, o); }
+  function newRide(o) { return Object.assign({ v: 2, name: "My ride", notes: "", duration: 30, layers: [], comments: [], music: null }, o); }
+
+  // Recorded values live in a shared pool so copies and undo steps stay small.
+  function addData(pool, values, hz, bi) {
+    const id = newId("d");
+    pool[id] = { hz, bi: !!bi, v: Array.from(values, x => Math.round(clamp(x, -1, 1) * 1000)) };
+    return id;
+  }
+  const dataLen = d => d.v.length / d.hz;
+
+  function rawAt(c, tl, bi, pool) {
+    let ts = c.s0 + tl * c.k, v;
+    if (c.rand) ts += c.rand * 0.12 * noise(c.seed + 77, tl * 3);
+    if (c.data) {
+      const d = pool[c.data]; if (!d) return 0;
+      const x = clamp(ts * d.hz, 0, d.v.length - 1), i = Math.floor(x), j = Math.min(d.v.length - 1, i + 1);
+      v = (d.v[i] + (d.v[j] - d.v[i]) * (x - i)) / 1000;
+      if (d.bi && !bi) v = Math.abs(v);
+    } else if (c.pat === "draw") {
+      const p = c.pts, x = clamp(ts / c.pl, 0, 1) * (p.length - 1), i = Math.floor(x);
+      v = p[i] + ((p[i + 1] ?? p[i]) - p[i]) * (x - i);
+    } else {
+      const P = PATTERNS[c.pat] || PATTERNS.steady; ts = clamp(ts, 0, c.pl);
+      v = P.f(clamp(ts / c.pl, 0, 1), ts * c.speed, { L: c.pl, T: c.pl * c.speed, seed: c.seed, bi });
+      if (P.mid && bi) v = v * 2 - 1;
+    }
+    if (c.rand) v *= 1 - c.rand * 0.75 * hash(c.seed + 13, Math.floor(tl * 8));
+    if (c.flip) v = bi ? -v : 1 - v;
+    if (c.chop) {
+      const n = Math.floor(tl * c.chop);
+      if (frac(tl * c.chop) >= 0.55 || (c.rand && hash(c.seed + 31, n) < c.rand * 0.45)) v = 0;
+    }
+    return v;
+  }
+  function boxBlur(a, r) {
+    if (r < 1) return a;
+    const n = a.length, o = new Float32Array(n); let s = 0;
+    for (let i = -r; i < n; i++) {
+      if (i + r < n) s += a[i + r];
+      if (i - r - 1 >= 0) s -= a[i - r - 1];
+      if (i >= 0) o[i] = s / (2 * r + 1);
+    }
+    return o;
+  }
+  // side: "pic" = what you see, "seat" = what you feel
+  function compile(ride, pool, out, side) {
+    const O = OUTS[out], n = Math.max(1, Math.ceil(ride.duration * HZ) + 1), buf = new Float32Array(n);
+    const solo = ride.layers.some(l => l.solo), tiltPic = O.bi && side === "pic";
+    for (const l of ride.layers) {
+      if (l.out !== out || l.mute || (solo && !l.solo && !tiltPic)) continue;
+      for (const c of l.clips) {
+        if (c.route !== "both" && c.route !== side) continue;
+        const amt = c.str * (side === "pic" ? c.pic : c.seat);
+        const st = c.start - (side === "seat" ? c.lead : 0);
+        const i0 = Math.max(0, Math.round(st * HZ)), i1 = Math.min(n, Math.max(i0 + 1, Math.round((st + c.len) * HZ)));
+        if (i1 <= i0) continue;
+        const r = Math.round(c.soft * HZ / 2), pad = r * 2, m = i1 - i0;
+        let tmp = new Float32Array(m + pad * 2);
+        for (let i = 0; i < m; i++) tmp[i + pad] = rawAt(c, Math.max(0, (i + i0) / HZ - st), O.bi, pool) * amt;
+        if (r) tmp = boxBlur(boxBlur(tmp, r), r);
+        for (let i = 0; i < tmp.length; i++) {
+          const at = i0 - pad + i; if (at < 0 || at >= n) continue;
+          const v = tmp[i], inside = i >= pad && i < pad + m;
+          if (c.mode === "replace") { if (inside) buf[at] = v; }
+          else if (O.bi) buf[at] += v;
+          else { const a = clamp(buf[at], 0, 1), b = clamp(v, 0, 1); buf[at] = a + b - a * b; }
+        }
+      }
+    }
+    // Tilts get slightly rounded corners so a cut never snaps the seat.
+    const res = O.bi ? boxBlur(buf, Math.round(HZ * 0.1)) : buf;
+    for (let i = 0; i < n; i++) res[i] = clamp(res[i], O.bi ? -1 : 0, 1);
+    return res;
+  }
+  const at = (arr, t) => arr && arr.length ? arr[clamp(Math.floor(t * HZ + 1e-6), 0, arr.length - 1)] : 0;
+
+  // ---------- editing ----------
+  const findClip = (ride, id) => { for (const l of ride.layers) { const c = l.clips.find(c => c.id === id); if (c) return { l, c }; } return null; };
+  function splitClip(l, c, x) {
+    const d = x - c.start; if (d < 0.02 || d > c.len - 0.02) return null;
+    const b = Object.assign({}, c, { id: newId("c"), start: x, len: c.len - d, s0: c.s0 + d * c.k });
+    c.len = d; delete c.link; delete b.link;
+    l.clips.splice(l.clips.indexOf(c) + 1, 0, b);
+    return b;
+  }
+  function carve(l, a, b) {     // cut the layer at both edges, return the clips in between
+    for (const x of [a, b]) for (const c of l.clips.slice()) if (c.start < x - 0.02 && c.start + c.len > x + 0.02) splitClip(l, c, x);
+    return l.clips.filter(c => c.start >= a - 0.021 && c.start + c.len <= b + 0.021);
+  }
+  function copyRange(layers, a, b) {   // works on throwaway copies
+    return { len: b - a, rows: layers.map(l => {
+      const t = { clips: l.clips.map(c => ({ ...c })) };
+      return { layer: l.id, out: l.out, clips: carve(t, a, b).map(c => { const o = { ...c, start: c.start - a }; delete o.link; return o; }) };
+    }).filter(r => r.clips.length) };
+  }
+  function clearRange(layers, a, b) { for (const l of layers) { const gone = new Set(carve(l, a, b)); l.clips = l.clips.filter(c => !gone.has(c)); } }
+  function convert(c, from, to) {     // retune a clip that moves to a different kind of effect
+    if (from === to || OUTS[from].bi === OUTS[to].bi) return c;
+    if (OUTS[to].bi) { c.str = c.str * 15 / OUTS[to].full; c.soft = Math.max(c.soft, 0.3); }
+    else { c.str = c.data ? 1.5 : Math.min(1, c.str * 2.5); }
+    return c;
+  }
+  function pasteRange(ride, clip, t, only) {
+    const made = [];
+    for (const r of clip.rows) {
+      let l = only || ride.layers.find(x => x.id === r.layer) || ride.layers.find(x => x.out === r.out && !x.lock);
+      if (l && l.lock) continue;
+      if (!l) { l = makeLayer(r.out); ride.layers.push(l); }
+      for (const c of r.clips) { const o = convert({ ...c, id: newId("c"), start: t + c.start }, r.out, l.out); l.clips.push(o); made.push(o); }
+    }
+    grow(ride); return made;
+  }
+  function stretchRange(ride, layers, a, b, len, push) {
+    const f = len / (b - a), d = len - (b - a);
+    for (const l of layers) {
+      const mine = new Set(carve(l, a, b));
+      if (push) { for (const c of l.clips) if (!mine.has(c) && c.start >= b - 0.021) { c.start += d; delete c.link; } }
+      else if (d > 0) { const gone = new Set(carve(l, b, b + d).filter(c => !mine.has(c))); l.clips = l.clips.filter(c => !gone.has(c)); }
+      for (const c of mine) { c.start = a + (c.start - a) * f; c.len *= f; c.k /= f; }
+    }
+    if (push && layers.length === ride.layers.length) { ride.duration = Math.max(1, ride.duration + d); for (const m of ride.comments) if (m.t >= b) m.t += d; else if (m.t > a) m.t = a + (m.t - a) * f; }
+    grow(ride);
+  }
+  function grow(ride) { for (const l of ride.layers) for (const c of l.clips) ride.duration = Math.max(ride.duration, c.start + c.len); }
+  const LINKED = ["start", "len", "s0", "k", "pl", "pat", "pts", "data", "speed", "rand", "seed", "chop"];
+  function syncLinks(ride, c) {
+    if (!c.link) return [];
+    const outs = [];
+    for (const l of ride.layers) for (const o of l.clips) if (o !== c && o.link === c.link) { for (const k of LINKED) if (c[k] === undefined) delete o[k]; else o[k] = c[k]; outs.push(l.out); }
+    return outs;
+  }
+  function vary(c, amount) {
+    c.seed = Math.floor(Math.random() * 1e9);
+    c.rand = clamp(0.15 + amount * 0.6, 0, 1);
+    c.chop = amount > 0.25 ? Math.round(3 + amount * 6 + Math.random() * 3) : c.chop;
+    c.str *= 1 - amount * 0.2 * Math.random();
+  }
+
+  // ---------- getting older rides and recordings into layers ----------
+  function fromSamples(s, pool, base) {
+    const dur = s.length ? Math.max(0.1, s[s.length - 1].t) : 1, n = Math.max(2, Math.round(dur * HZ) + 1), cols = {};
+    const num = x => Number.isFinite(+x) ? +x : 0;
+    for (const k of ["pitch", "roll", "yaw", "shock", "vib"]) cols[k] = new Float32Array(n);
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / HZ; while (j < s.length - 2 && s[j + 1].t <= t) j++;
+      const a = s[j], b = s[j + 1] || a, f = clamp((t - a.t) / ((b.t - a.t) || 1), 0, 1);
+      for (const k in cols) cols[k][i] = k === "shock" ? num(a[k]) : num(a[k]) + (num(b[k]) - num(a[k])) * f;
+    }
+    const ride = newRide({ ...base, duration: dur });
+    const put = (out, arr, full) => {
+      const v = arr.map(x => x / full); if (!v.some(x => Math.abs(x) > 0.004)) return;
+      ride.layers.push(makeLayer(out, { clips: [makeClip({ len: dur, data: addData(pool, v, HZ, OUTS[out].bi) })] }));
+    };
+    put("pitch", cols.pitch, 60); put("roll", cols.roll, 60); put("yaw", cols.yaw, 180);
+    put("shock", cols.shock, 3); put("rumble", cols.vib, 1); put("wind", cols.vib, 1); put("strobe", cols.shock, 3);
+    return ride;
+  }
+  function pack(ride, pool) {
+    const used = {}; for (const l of ride.layers) for (const c of l.clips) if (c.data && pool[c.data]) used[c.data] = pool[c.data];
+    return { ...ride, data: used };
+  }
+  function unpack(obj, pool) {
+    if (!obj || typeof obj !== "object") throw new Error("That isn't a ride file.");
+    const text = x => typeof x === "string" ? x : "";
+    const comments = (Array.isArray(obj.comments) ? obj.comments : []).filter(c => c && Number.isFinite(c.t)).map(c => ({ t: Math.max(0, c.t), text: String(c.text ?? ""), type: /^(note|shock|vib|audio)$/.test(c.type) ? c.type : "note" }));
+    const base = { name: text(obj.name) || "My ride", notes: text(obj.notes), comments };
+    if (Array.isArray(obj.samples)) {
+      const s = obj.samples.filter(x => x && Number.isFinite(x.t)); if (!s.length) throw new Error("That ride is empty.");
+      return fromSamples(s, pool, base);
+    }
+    if (!Array.isArray(obj.layers) || !(obj.duration > 0)) throw new Error("That isn't a ride file.");
+    for (const id in obj.data || {}) { const d = obj.data[id]; if (d && d.hz > 0 && Array.isArray(d.v) && d.v.length) pool[id] = { hz: d.hz, bi: !!d.bi, v: d.v.map(x => Number.isFinite(x) ? x : 0) }; }
+    const ride = newRide({ ...base, duration: Math.min(obj.duration, 7200), music: obj.music && typeof obj.music === "object" ? { name: text(obj.music.name), offset: +obj.music.offset || 0 } : null });
+    for (const l of obj.layers) {
+      if (!l || !OUTS[l.out]) continue;
+      const L = makeLayer(l.out, { name: text(l.name) || OUTS[l.out].name, mute: !!l.mute, solo: !!l.solo, lock: !!l.lock, fold: !!l.fold });
+      for (const c of Array.isArray(l.clips) ? l.clips : []) {
+        const ok = c && c.len > 0 && c.start >= 0 && (c.data ? pool[c.data] : c.pat === "draw" ? Array.isArray(c.pts) && c.pts.length > 1 : PATTERNS[c.pat]);
+        if (!ok) continue;
+        const o = makeClip({}); for (const k in o) if (typeof c[k] === typeof o[k]) o[k] = c[k];
+        o.id = newId("c"); if (c.data) o.data = c.data; else { o.pat = c.pat; o.pl = c.pl > 0 ? c.pl : c.len * o.k; if (c.pts) o.pts = c.pts.map(x => clamp(+x || 0, 0, 1)); }
+        if (typeof c.link === "string") o.link = c.link;
+        L.clips.push(o);
+      }
+      ride.layers.push(L);
+    }
+    return ride;
+  }
+
+  // The track follows the tilt you SEE. Climbs slow the car down, drops speed it up.
+  const RAIL_HZ = 20;
+  function buildRail(pitch, roll, duration) {
+    const n = Math.max(2, Math.ceil(duration * RAIL_HZ) + 1), dt = 1 / RAIL_HZ, pts = new Array(n);
+    let x = 0, y = 0, z = 0, h = 0, v = 7;
+    for (let i = 0; i < n; i++) {
+      const t = i * dt, p = at(pitch, t) * Math.PI / 3, r = at(roll, t) * Math.PI / 3;
+      pts[i] = { x, y, z, h, p, r };
+      h += r * 1.6 * dt;
+      v = clamp(v + (-Math.sin(p) * 14 - (v - 9) * 0.25) * dt, 3.5, 26);
+      const ds = v * dt;
+      x += Math.sin(h) * Math.cos(p) * ds; z += Math.cos(h) * Math.cos(p) * ds; y += Math.sin(p) * ds;
+    }
+    return pts;
+  }
+  function simulated(pool) {
+    const s = [];
+    for (let i = 0; i <= 30 * HZ; i++) {
+      const t = i / HZ; let pitch = 0, roll = 0, shock = 0, vib;
+      if (t < 5) { pitch = 18 * Math.min(1, t / 3); vib = 0.2 + 0.05 * Math.sin(t * 25); }
+      else if (t < 7.2) { pitch = 2 * Math.cos(t * 2); vib = 0.04; }
+      else if (t < 11.5) { pitch = -32 * Math.sin((t - 7.2) / 4.3 * Math.PI); roll = 18 * Math.sin((t - 7.2) * 2.1); vib = 0.65 + 0.3 * Math.abs(Math.sin(t * 32)); if (Math.abs(t - 9.2) < 0.12) shock = 2.4; }
+      else if (t < 18) { pitch = 10 * Math.sin(t * 1.4); roll = 28 * Math.sin((t - 11.5) * 1.3); vib = 0.35 + 0.25 * Math.abs(Math.sin(t * 18)); }
+      else if (t < 24) { pitch = -18 * Math.sin((t - 18) * 1.1); roll = -22 * Math.cos((t - 18) * 1.8); vib = 0.85; if (Math.abs(t - 20.4) < 0.12) shock = 2.8; if (Math.abs(t - 22.1) < 0.12) shock = 2.1; }
+      else { const f = Math.max(0, 1 - (t - 24) / 6); pitch = -6 * f; roll = 5 * f * Math.sin(t * 3); vib = 0.25 * f; }
+      s.push({ t, pitch, roll, yaw: 0, shock, vib });
+    }
+    return fromSamples(s, pool, { name: "Simulated coaster", comments: [
+      { t: 1, text: "Lift hill climb: steady rumble", type: "vib" }, { t: 5.4, text: "Crest stall: weightless moment", type: "note" },
+      { t: 9.2, text: "Big dive: hard hit", type: "shock" }, { t: 14, text: "Banked canyon sweep", type: "note" }, { t: 20.4, text: "Rough rail: heavy shaking", type: "shock" }] });
+  }
+  // Music energy (0..1, 20 per second) into simple layers.
+  function fromMusic(energy, off, rnd, pool, name) {
+    const e = energy.slice(Math.floor(off * 20)), s = []; let slow = 0, avg = 0;
+    e.forEach((v, i) => {
+      const t = i / 20; slow += (v - slow) * 0.06; avg += (v - avg) * 0.02;
+      const hit = v > 0.55 && v > slow * 1.35;
+      s.push({ t, pitch: clamp((avg - slow) * 160 * rnd(), -45, 35), roll: Math.sin(t * 0.9) * slow * 34 * rnd(), yaw: 0, shock: hit ? 1.2 + v * 1.8 : 0, vib: v });
+    });
+    return s.length > 1 ? fromSamples(s, pool, { name }) : null;
+  }
+
+  return { HZ, RAIL_HZ, OUTS, PATTERNS, SCENES, clamp, noise, newId, makeClip, makeLayer, newRide, addData, dataLen, rawAt, compile, at, isWhole, findClip,
+    splitClip, copyRange, clearRange, carve, convert, pasteRange, stretchRange, grow, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic };
+})();
+if (typeof module !== "undefined") module.exports = RideCore;
