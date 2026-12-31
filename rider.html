@@ -4,6 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Motion Ride Cue Recorder & 3D Coaster Visualizer</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#161b22" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
 <style>
   :root {
     --bg: #0d1117;
@@ -112,6 +116,9 @@
   .muted { color: var(--muted); font-size: 12px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   textarea#ioBox { min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  #installMsg, #hapMsg { display: none; font-size: 13px; line-height: 1.5; }
+  #installMsg { background: var(--panel2); padding: 10px 14px; border-bottom: 1px solid var(--accent2); }
+  #hapMsg { background: var(--bg); border: 1px solid var(--accent2); border-radius: 6px; padding: 10px; }
 </style>
 </head>
 <body>
@@ -131,8 +138,10 @@
     <span class="pill" id="pillHaptics" title="Android Chrome/Edge supported; check One UI vibration settings & file:// vs https://">Haptics: OFF</span>
     <span class="pill" id="pillWind">Wind FX: OFF</span>
     <span class="pill" id="pillStrobe">Strobe FX: OFF</span>
+    <button class="ok small" id="btnInstall" hidden>Install App</button>
   </div>
 </header>
+<div id="installMsg" role="status"></div>
 
 <main>
   <!-- VISUALIZER TAB -->
@@ -192,10 +201,10 @@
             <option value="vib">Vibration Only</option>
           </select>
         </label>
-        <label>Threshold (0–1 norm / g): <span id="hapThreshVal">0.45</span></label>
-        <input type="range" id="hapThresh" min="0.05" max="2.5" step="0.05" value="0.45" />
-        <label>Tolerance / Hysteresis Band: <span id="hapTolVal">0.12</span></label>
-        <input type="range" id="hapTol" min="0" max="0.6" step="0.02" value="0.12" />
+        <label>Threshold (0–1 norm / g): <span id="hapThreshVal">0.20</span></label>
+        <input type="range" id="hapThresh" min="0.05" max="2.5" step="0.05" value="0.2" />
+        <label>Tolerance / Hysteresis Band: <span id="hapTolVal">0.08</span></label>
+        <input type="range" id="hapTol" min="0" max="0.6" step="0.02" value="0.08" />
         <label>Cooldown / Hold (ms): <span id="hapCoolVal">160</span></label>
         <input type="range" id="hapCool" min="60" max="600" step="20" value="160" />
         <div class="meter"><div id="hapMeter"></div></div>
@@ -328,12 +337,13 @@
       <div class="card">
         <h3>Galaxy S23 / Android Haptics Check</h3>
         <p class="muted">
-          If <code>vibrate()</code> returns <code>false</code> or doesn't buzz on S23: check <b>Settings → Sounds and vibration → Vibration intensity</b>, disable Power Saving, and serve over <code>https://</code> or <code>localhost</code> rather than an embedded viewer.
+          Tap the test button. You should feel three strong buzzes. If you feel nothing, your phone is blocking it: turn off <b>Silent</b> and <b>Do not disturb</b>, turn off <b>Power saving</b>, then open <b>Settings → Sounds and vibration → Vibration intensity</b> and slide everything up.
         </p>
         <div class="row">
           <button id="btnTestHaptic">Test Haptic Pulse</button>
           <button class="small" id="btnResetAllSensory">Reset All Sensory Defaults</button>
         </div>
+        <div id="hapMsg" role="status"></div>
       </div>
     </div>
   </section>
@@ -365,7 +375,7 @@
 
   // Defaults for sensory thresholds & tolerances
   const DEFAULTS = {
-    haptics: { source: "combined", thresh: 0.45, tol: 0.12, cool: 160 },
+    haptics: { source: "combined", thresh: 0.20, tol: 0.08, cool: 160 },
     wind:    { thresh: 0.22, tol: 0.08, gain: 0.35 },
     strobe:  { thresh: 1.40, hold: 140, opacity: 0.38 }
   };
@@ -389,8 +399,13 @@
   let phoneOrbitOn = false, phoneOrbitInvert = false, baseOri = null;
   let prevAlpha = null, accumYawDeg = 0;
 
+  // Remembered choices (this phone/browser only)
+  function loadPref(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+  function savePref(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+
   // Sensory state
-  let hapticsOn = false, windOn = false, strobeOn = false;
+  let lastShockOn = false;
+  let hapticsOn = typeof navigator.vibrate === "function" && loadPref("ride.haptics") !== "off", windOn = false, strobeOn = false;
   let hapLatched = false, lastHapTime = 0, hapCalls = 0, lastHapStatus = "idle";
   let windLatched = false;
   let strobeUntil = 0, lastStrobeTime = 0;
@@ -507,7 +522,7 @@
     if (typeof navigator.vibrate === "function") {
       try {
         const ok = navigator.vibrate(ms);
-        lastHapStatus = ok ? `ok (${ms}ms)` : `blocked/false (${ms}ms)`;
+        lastHapStatus = ok ? `ok (${[].concat(ms).join("/")}ms)` : `blocked/false (${ms}ms)`;
       } catch (err) {
         lastHapStatus = "err: " + err.message;
       }
@@ -518,13 +533,22 @@
     document.getElementById("hapDiag").textContent = `vibrate() calls: ${hapCalls} | last: ${lastHapStatus}`;
   }
 
-  document.getElementById("pillHaptics").addEventListener("click", function() {
+  function stopVibrate() {
+    hapLatched = false; lastShockOn = false;
+    if (typeof navigator.vibrate === "function") { try { navigator.vibrate(0); } catch (_) {} }
+  }
+  function syncHapticsPill() {
+    const p = document.getElementById("pillHaptics");
+    p.classList.toggle("on", hapticsOn);
+    p.textContent = "Haptics: " + (hapticsOn ? "ON" : "OFF");
+  }
+  document.getElementById("pillHaptics").addEventListener("click", () => {
     hapticsOn = !hapticsOn;
-    this.classList.toggle("on", hapticsOn);
-    this.textContent = "Haptics: " + (hapticsOn ? "ON" : "OFF");
-    if (hapticsOn) fireVibrate(60, performance.now());
-    else if (navigator.vibrate) { try { navigator.vibrate(0); } catch (_) {} }
+    savePref("ride.haptics", hapticsOn ? "on" : "off");
+    syncHapticsPill();
+    if (hapticsOn) fireVibrate(300, performance.now()); else stopVibrate();
   });
+  syncHapticsPill();
   document.getElementById("pillWind").addEventListener("click", function() {
     windOn = !windOn;
     if (windOn) setupWind(); else muteWind();
@@ -542,8 +566,12 @@
     if (!strobeOn) { strobeUntil = 0; strobeEl.style.opacity = "0"; }
   });
   document.getElementById("btnTestHaptic").addEventListener("click", () => {
-    fireVibrate([70, 50, 120], performance.now());
-    alert("Haptic check: " + lastHapStatus);
+    fireVibrate([400, 150, 400, 150, 600], performance.now());
+    const box = document.getElementById("hapMsg");
+    box.style.display = "block";
+    box.textContent = lastHapStatus.startsWith("ok")
+      ? "Chrome accepted the buzz. If you didn't feel it, a phone setting is blocking it. Check the list above."
+      : "This browser refused to vibrate (" + lastHapStatus + "). Open the page in Chrome on your Android phone.";
   });
 
   // Comments
@@ -768,10 +796,10 @@
   }
   document.getElementById("btnPlay").addEventListener("click", () => {
     isPlaying = !isPlaying; updatePlayBtn();
-    if (isPlaying) startAudioPlayback(); else { stopAudioPlayback(); muteWind(); }
+    if (isPlaying) startAudioPlayback(); else { stopAudioPlayback(); muteWind(); stopVibrate(); }
   });
   document.getElementById("btnStop").addEventListener("click", () => {
-    isPlaying = false; playhead = 0; stopAudioPlayback(); muteWind(); strobeUntil = 0; strobeEl.style.opacity = "0"; updatePlayBtn();
+    isPlaying = false; playhead = 0; stopAudioPlayback(); muteWind(); stopVibrate(); strobeUntil = 0; strobeEl.style.opacity = "0"; updatePlayBtn();
   });
   document.getElementById("btnViewMode").addEventListener("click", function() {
     viewMode = viewMode === "3rd" ? "1st" : "3rd";
@@ -973,10 +1001,19 @@
     if (!hapLatched && hapSig >= cfg.haptics.thresh) hapLatched = true;
     else if (hapLatched && hapSig <= hapOff) hapLatched = false;
     document.getElementById("hapMeter").style.width = Math.min(100, (hapSig / Math.max(0.1, cfg.haptics.thresh * 1.4)) * 100) + "%";
-    if (hapticsOn && hapLatched && now - lastHapTime >= cfg.haptics.cool) {
-      const pulse = Math.min(180, Math.round(45 + hapSig * 70));
+    // A new vibrate() call replaces the one in progress, so a shock gets its own long hit
+    // and rumble pulses wait until it has finished.
+    const shockOn = cfg.haptics.source !== "vib" && smp.shock > 0 && hapLatched;
+    if (hapticsOn && shockOn && !lastShockOn) {
+      fireVibrate(350, now);
+      lastHapTime = now + 350 - cfg.haptics.cool;
+    } else if (hapticsOn && hapLatched && now - lastHapTime >= cfg.haptics.cool) {
+      // Rougher track = longer pulses; very rough track overlaps into a solid buzz
+      const level = Math.min(1, hapSig);
+      const pulse = level >= 0.8 ? cfg.haptics.cool + 60 : Math.max(60, Math.round(cfg.haptics.cool * (0.3 + 0.7 * level)));
       fireVibrate(pulse, now);
     }
+    lastShockOn = shockOn;
 
     // 2. Wind with hysteresis + clean auto-gate
     const windOff = Math.max(0, cfg.wind.thresh - cfg.wind.tol);
@@ -1027,6 +1064,20 @@
     drawTimeline();
     requestAnimationFrame(loop);
   }
+
+  // Install as an app
+  const btnInstall = document.getElementById("btnInstall"), installMsg = document.getElementById("installMsg");
+  let installPrompt = null;
+  const isApp = matchMedia("(display-mode: standalone)").matches;
+  btnInstall.hidden = isApp;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; btnInstall.hidden = false; });
+  window.addEventListener("appinstalled", () => { installPrompt = null; btnInstall.hidden = true; installMsg.style.display = "none"; });
+  btnInstall.addEventListener("click", async () => {
+    if (installPrompt) { const p = installPrompt; installPrompt = null; await p.prompt(); return; }
+    installMsg.style.display = "block";
+    installMsg.textContent = "In Chrome, tap the three dots at the top right, tap \u201cAdd to Home screen\u201d, then tap \u201cInstall\u201d.";
+  });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
   syncSensoryUI();
   simulateRide();
