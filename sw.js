@@ -1,5 +1,5 @@
 // Newest version when online, saved copy when offline.
-const CACHE = "ride-v8";
+const CACHE = "ride-v9";
 const FILES = ["rider.html", "core.js", "gen.js", "places.js", "scene.js", "view.js", "app.js", "look.js", "board.js", "create.js", "riders.js", "files.js", "lib/three.min.js", "lib/peerjs.min.js", "lib/qrcode.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
