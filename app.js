@@ -211,6 +211,7 @@ function paintLanes(dt) {
   if (laneDirty) renderLanes();
   lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, lanes.width, lanes.height); lx.drawImage(cache, 0, 0);
   lx.setTransform(dpr, 0, 0, dpr, 0, 0); const x = X(t); lx.fillStyle = "#fff"; lx.fillRect(x - 1, 0, 2, lanes.height / dpr); lx.beginPath(); lx.arc(x, 7, 6, 0, 7); lx.fill();
+  if (G.mode === "drag" && G.moved && G.mark !== null) { const q = X(G.mark); lx.fillStyle = "#ffd60a"; lx.fillRect(q - 1.5, RULER, 3, lanes.height / dpr); }
   if (G.mode === "seek") {
     const s = fmtT(t, G.zooms ? 2 + (G.zooms > 1) : 1) + (G.zooms ? "   zoom ×" + 4 ** G.zooms : ""); lx.font = "600 13px system-ui,sans-serif"; lx.textBaseline = "middle"; const w = lx.measureText(s).width + 16, bx = clamp(x - w / 2, 2, W - w - 2);
     lx.fillStyle = "#c94c08"; rr(lx, bx, RULER + 2, w, 24, 6); lx.fill(); lx.fillStyle = "#fff"; lx.fillText(s, bx + 8, RULER + 14);
@@ -233,7 +234,24 @@ const pos = e => { const r = lanes.getBoundingClientRect(); return [e.clientX - 
 const middle = () => { const p = [...ptrs.values()]; return p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, (p[0][2] + p[1][2]) / 2] : p[0]; };
 const spread = () => { const p = [...ptrs.values()]; return Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); };
 const tick = n => { if (set.haptics && !playing) buzz(n); };
-function snapTo(x, skip) { let best = x, d = 8 / view.pps; const go = s => { const e = Math.abs(s - x); if (e < d) { d = e; best = s; } }; go(t); go(0); go(ride.duration); for (const l of ride.layers) for (const c of l.clips) if (!skip.has(c.id)) { go(c.start); go(c.start + c.len); } for (const s of segs()) if (!skip.has(s.id)) { go(s.start); go(s.start + s.len); } return best; }
+// Magnets for moving and resizing. Neighbours in the same row pull hardest; the cursor and other rows pull a little.
+const rowOf = id => { const f = R.findClip(ride, id); return f ? f.l.clips : segs(); };
+function snapTo(x, skip, row) {
+  let best = x, d = 18 / view.pps; const go = s => { const e = Math.abs(s - x); if (e < d) { d = e; best = s; } };
+  for (const c of row) if (!skip.has(c.id)) { go(c.start); go(c.start + c.len); }
+  if (best === x) { d = 8 / view.pps; go(t); go(0); go(ride.duration); for (const list of [segs(), ...ride.layers.map(l => l.clips)]) for (const c of list) if (!skip.has(c.id)) { go(c.start); go(c.start + c.len); } }
+  G.mark = best === x ? null : best; return best;
+}
+function snapMove(orig, d, skip) {     // how far the group should really move, given how far the finger went
+  const a = Math.min(...orig.map(o => o.start)), b = Math.max(...orig.map(o => o.start + o.len)), P = view.pps, near = 22 / P;
+  const list = orig.length > 40 ? [orig.find(o => o.start === a), orig.find(o => o.start + o.len === b)] : orig, rows = new Map();
+  for (const o of list) { const row = rowOf(o.id); if (!rows.has(row)) rows.set(row, { stay: row.filter(c => !skip.has(c.id) && c.start < b + d + near + 1 && c.start + c.len > a + d - near - 1), mine: [] }); rows.get(row).mine.push(o); }
+  const clash = e => { for (const { stay, mine } of rows.values()) for (const o of mine) if (!o.pat) for (const c of stay) if (!c.pat && Math.min(o.start + e + o.len, c.start + c.len) - Math.max(o.start + e, c.start) > 0.02) return true; return false; };
+  let best = d, score = near, mark = null; const go = (e, at, reach) => { const q = Math.abs(e - d); if (q > reach || a + e < -1e-6) return; const v = q + (clash(e) ? near * 0.7 : 0); if (v < score) { score = v; best = e; mark = at; } };
+  for (const { stay, mine } of rows.values()) for (const o of mine) for (const c of stay) for (const at of [c.start, c.start + c.len]) { go(at - o.start, at, near); go(at - o.start - o.len, at, near); }
+  if (mark === null) for (const at of [t, 0, ride.duration, ...[segs(), ...ride.layers.map(l => l.clips)].flatMap(q => q.filter(c => !skip.has(c.id)).flatMap(c => [c.start, c.start + c.len]))]) { go(at - a, at, 8 / P); go(at - b, at, 8 / P); }
+  if (mark !== null && mark !== G.mark) tick(12); G.mark = mark; return Math.max(-a, best);
+}
 
 // While seeking, the cursor grabs the start or end of any piece in the row under your finger.
 function stickyT(x) {
@@ -255,7 +273,7 @@ function edgeScroll(dt) {   // near the edge while seeking or moving: keep slidi
 }
 function startDrag(edge) {
   const p = picked(), list = withRiders(p).filter(x => !x.l.lock); clearTimeout(G.timer);
-  Object.assign(G, { mode: "drag", edge, moved: false, before: snap(), t0: T(middle()[0]), y: middle()[1], x: middle()[0], ids: new Set([...list.map(x => x.c.id), ...p.music.map(s => s.id)]), from: new Map([...list.map(x => x.c), ...p.music].map(c => [c.id, { ...c }])) });
+  Object.assign(G, { mode: "drag", edge, moved: false, mark: null, before: snap(), t0: T(middle()[0]), y: middle()[1], x: middle()[0], ids: new Set([...list.map(x => x.c.id), ...p.music.map(s => s.id)]), from: new Map([...list.map(x => x.c), ...p.music].map(c => [c.id, { ...c }])) });
   if (!G.from.size) { G.mode = "wait"; if (p.n) say("That layer is locked."); }
 }
 function moveBy() {
@@ -263,11 +281,11 @@ function moveBy() {
   const live = id => R.findClip(ride, id) || { c: segs().find(s => s.id === id) };
   if (G.edge) {
     const o = orig[0], f = live(o.id), c = f.c, whole = R.isWhole(o), end = o.start + o.len, k = o.k || 1, src = o.src !== undefined ? "src" : "s0", max = o.src !== undefined ? energy.length / 20 : o.data ? R.dataLen(pool[o.data]) : o.pl;
-    if (G.edge > 0) { let len = Math.max(0.06, snapTo(end + d, G.ids) - o.start); if (!whole) len = Math.min(len, (max - o[src]) / k); c.len = len; }
-    else { let s = clamp(snapTo(o.start + d, G.ids), 0, end - 0.06); if (!whole) s = Math.max(s, o.start - o[src] / k); c.start = s; c.len = end - s; if (!whole) c[src] = Math.max(0, o[src] + (s - o.start) * k); }
+    if (G.edge > 0) { let len = Math.max(0.06, snapTo(end + d, G.ids, rowOf(o.id)) - o.start); if (!whole) len = Math.min(len, (max - o[src]) / k); c.len = len; }
+    else { let s = clamp(snapTo(o.start + d, G.ids, rowOf(o.id)), 0, end - 0.06); if (!whole) s = Math.max(s, o.start - o[src] / k); c.start = s; c.len = end - s; if (!whole) c[src] = Math.max(0, o[src] + (s - o.start) * k); }
     if (whole) c.pl = c.len * k; if (f.l) { outs.add(f.l.out); R.syncLinks(ride, c).forEach(x => outs.add(x)); }
   } else {
-    const a = Math.min(...orig.map(o => o.start)), b = Math.max(...orig.map(o => o.start + o.len)), s1 = snapTo(a + d, G.ids), s2 = snapTo(b + d, G.ids), e = Math.max(-a, s1 !== a + d ? s1 - a : s2 !== b + d ? s2 - b : d);
+    const e = snapMove(orig, d, G.ids);
     for (const o of orig) { const f = live(o.id); f.c.start = o.start + e; if (f.l) outs.add(f.l.out); }
     for (const o of orig) { const f = live(o.id); if (f.l && f.c.link) R.syncLinks(ride, f.c).forEach(x => outs.add(x)); }
   }
