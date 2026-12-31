@@ -126,6 +126,7 @@ function sizeLanes() {
   laneDirty = true;
 }
 function rowAt(y) { let p = topH; for (const l of ride.layers) { const q = p + rowH(l); if (y >= p && y < q) return l; p = q; } return null; }
+function rowTop(l) { let p = topH; for (const q of ride.layers) { if (q === l) return p; p += rowH(q); } return p; }
 function rr(c, x, y, w, hh, r) { c.beginPath(); c.roundRect(x, y, w, hh, Math.min(r, w / 2)); }
 function renderLanes() {
   limitView(); const c = cache.getContext("2d"), H = cache.height / dpr;
@@ -141,10 +142,12 @@ function renderLanes() {
   for (const l of ride.layers) {
     const hh = rowH(l), O = OUTS[l.out], off = l.mute || (solo && !l.solo);
     c.fillStyle = "#222c38"; c.fillRect(0, y, W, 1);
+    const hosts = R.hostsOf(l), row = hh;
     for (const k of l.clips) {
+      const over = hosts.has(k), hh = over && row > 30 ? Math.round(row * 0.5) : row;
       const x0 = X(k.start), x1 = X(k.start + k.len), w = Math.max(3, x1 - x0 - 1); if (x1 < 0 || x0 > W) continue;
       const pick = S.clip === k.id; c.globalAlpha = off ? 0.3 : 1;
-      rr(c, x0, y + 3, w, hh - 6, 6); c.fillStyle = O.color + (pick ? "3d" : "24"); c.fill();
+      rr(c, x0, y + 3, w, hh - 6, 6); if (over) { c.fillStyle = "#0a0e14d9"; c.fill(); } c.fillStyle = O.color + (pick ? "3d" : "24"); c.fill();
       c.save(); c.clip(); c.fillStyle = O.color; const mid = y + hh / 2, top = y + 5, bot = y + hh - 5, a = Math.max(0, Math.floor(x0)), b = Math.min(W, x1);
       c.beginPath();
       for (let x = a; x < b; x += 1.5) {
@@ -153,13 +156,18 @@ function renderLanes() {
         if (O.bi) { const e = v * (hh / 2 - 6); c.rect(x, Math.min(mid, mid - e), 1.5, Math.max(1, Math.abs(e))); } else { const e = v * (bot - top); c.rect(x, bot - e, 1.5, Math.max(1, e)); }
       }
       c.globalAlpha *= 0.75; c.fill(); c.globalAlpha = off ? 0.3 : 1;
-      if (w > 34 && hh > 30) {
-        const tag = (k.link ? "🔗" : "") + (k.route === "pic" ? "👁 " : k.route === "seat" ? "💺 " : "") + (k.mode === "replace" ? "▣ " : "") + (k.data ? "" : k.pat === "draw" ? "My curve" : R.PATTERNS[k.pat].name), tx = Math.max(x0, 0) + 6;
-        if (tag.trim()) { const tw = c.measureText(tag).width; c.fillStyle = "#0a0e14c4"; rr(c, tx - 3, y + 6, tw + 6, 15, 4); c.fill(); c.fillStyle = "#fff"; c.fillText(tag, tx, y + 14); }
+      if (w > 30 && row > 30) {
+        const tag = (k.link ? "🔗" : "") + (over ? "" : k.route === "pic" ? "👁 " : k.route === "seat" ? "💺 " : "👁💺 ") + (k.mode === "replace" ? "▣ " : "") + (k.data ? "" : k.pat === "draw" ? "My curve" : R.PATTERNS[k.pat].name), tx = Math.max(x0, 0) + 6;
+        if (tag.trim()) { const tw = c.measureText(tag).width, ty = over ? y + 14 : y + hh - 13; c.fillStyle = "#0a0e14c4"; rr(c, tx - 3, ty - 8, tw + 6, 15, 4); c.fill(); c.fillStyle = "#fff"; c.fillText(tag, tx, ty); }
       }
       c.restore(); rr(c, x0 + 0.5, y + 3.5, w - 1, hh - 7, 6); c.strokeStyle = pick ? "#fff" : O.color; c.lineWidth = pick ? 2 : 1; c.stroke();
-      if (pick && !l.lock && hh > 30) { c.fillStyle = "#fff"; for (const q of [x0 + 3, x1 - 7]) { rr(c, q, mid - 9, 4, 18, 2); c.fill(); } }
+      if (pick && !l.lock && row > 30) { c.fillStyle = "#fff"; for (const q of [x0 + 3, x1 - 7]) { rr(c, q, mid - 9, 4, 18, 2); c.fill(); } }
       c.globalAlpha = 1;
+    }
+    if (!off && hh > 30) {      // white line: what you'll actually feel once everything is combined
+      const q = comp.seat[l.out], end = Math.min(W, X(ride.duration)); c.strokeStyle = "#ffffffd0"; c.lineWidth = 1.2; c.beginPath();
+      for (let x = Math.max(0, X(0)); x < end; x += 1) { let v = 0; for (let z = 0; z < 3; z++) { const u = R.at(q, T(x + z / 3)); if (Math.abs(u) > Math.abs(v)) v = u; } c.lineTo(x, O.bi ? y + hh / 2 - v * (hh / 2 - 6) : y + hh - 5 - v * (hh - 10)); }
+      c.stroke();
     }
     if (S.sel && S.ticks.has(l.id)) { c.fillStyle = "#00d2ff2b"; c.fillRect(X(S.sel.a), y, (S.sel.b - S.sel.a) * view.pps, hh); }
     y += hh;
@@ -197,8 +205,9 @@ lanes.addEventListener("pointerdown", e => {
   let hit = null, edge = 0;
   if (l) {
     const cur = l.clips.find(c => c.id === S.clip);
-    const inside = c => x >= X(c.start) - 2 && x <= X(c.start + c.len) + 2;
-    if (cur && x >= X(cur.start) - 14 && x <= X(cur.start + cur.len) + 14) { hit = cur; const w = cur.len * view.pps, g = Math.min(18, w / 4); edge = x < X(cur.start) + g ? -1 : x > X(cur.start + cur.len) - g ? 1 : 0; }
+    const hosts = R.hostsOf(l), topHalf = y < rowTop(l) + rowH(l) * 0.5;
+    const inside = c => x >= X(c.start) - 2 && x <= X(c.start + c.len) + 2 && (l.fold || topHalf || !hosts.has(c));
+    if (cur && (l.fold || !hosts.has(cur) || topHalf) && (hosts.has(cur) || !topHalf || !l.clips.some(c => hosts.has(c) && inside(c))) && x >= X(cur.start) - 14 && x <= X(cur.start + cur.len) + 14) { hit = cur; const w = cur.len * view.pps, g = Math.min(18, w / 4); edge = x < X(cur.start) + g ? -1 : x > X(cur.start + cur.len) - g ? 1 : 0; }
     else hit = l.clips.slice().reverse().find(inside);
   }
   drag = { k: hit && hit.id === S.clip && !l.lock ? "clip" : "pan", id: hit?.id, l, edge, x, y, sx: scrollY, cy: e.clientY, t0: view.t0, before: snap(), orig: hit && { ...hit }, moved: false };
@@ -268,14 +277,15 @@ const FACE = [["both", "👁💺 Both"], ["pic", "👁 Picture only"], ["seat", 
 function clipPanel() {
   const p = $("clipPanel"), f = S.clip && R.findClip(ride, S.clip); p.hidden = !f; if (!f) return; const { l, c } = f, O = OUTS[l.out];
   if (l.lock) { p.replaceChildren(h("h2", { textContent: l.name + " is locked" }), h("button", { textContent: "Unlock", onclick: () => edit(() => { l.lock = false; }, []) })); return; }
-  const outs = () => [...new Set([l.out, ...R.syncLinks(ride, c)])], deg = c.pat && O.bi, P = c.pat && R.PATTERNS[c.pat];
+  const outs = () => [...new Set([l.out, ...R.syncLinks(ride, c)])], deg = c.pat && O.bi, P = c.pat && R.PATTERNS[c.pat], under = R.hostsOf(l).get(c);
   const m = (n, a, b, s, k, fmt, pre) => mini(n, a, b, s, () => pre ? pre[0](c[k]) : c[k], v => { c[k] = pre ? pre[1](v) : v; }, fmt, outs), x100 = [v => Math.round(v * 100), v => v / 100];
-  p.replaceChildren(h("div", { className: "toggle" }, h("h2", { textContent: (c.data ? "Recorded clip" : c.pat === "draw" ? "My curve" : P.name) + " on " + l.name }), h("button", { className: "sm", textContent: "Done", onclick: () => { S.clip = null; refresh(); } })),
-    h("div", { className: "row" }, h("span", { className: "muted", textContent: "Drives:" }), seg(FACE, () => c.route, v => { edit(() => { c.route = v; }, [l.out]); })),
+  p.replaceChildren(h("div", { className: "toggle" }, h("h2", { textContent: (c.data ? "Piece" : c.pat === "draw" ? "My curve" : P.name) + " on " + l.name }), h("button", { className: "sm", textContent: "Done", onclick: () => { S.clip = null; refresh(); } })),
+    under ? h("div", { className: "row" }, h("span", { className: "muted", textContent: "This pattern follows the piece it sits on for picture and ride." }), h("button", { className: "sm", textContent: "Choose that piece", onclick: () => { S.clip = under[0].id; refresh(); } }))
+      : h("div", { className: "row" }, h("span", { className: "muted", textContent: "This piece drives:" }), seg(FACE, () => c.route, v => { edit(() => { c.route = v; }, [l.out]); })),
     h("div", { className: "minis" },
       m("Strength", 0, deg ? O.full : 200, 1, "str", v => deg ? v + "°" : v + "%", deg ? [v => Math.round(v * O.full), v => v / O.full] : x100),
-      c.route !== "seat" && m("👁 Amount in the picture", 0, 200, 5, "pic", v => v + "%", x100), c.route !== "pic" && m("💺 Amount on the ride", 0, 200, 5, "seat", v => v + "%", x100),
-      c.route !== "pic" && m("💺 Feel it before you see it", -1, 1, 0.05, "lead", v => v === 0 ? "same time" : Math.abs(v).toFixed(2) + (v > 0 ? "s early" : "s late")),
+      !under && c.route !== "seat" && m("👁 Amount in the picture", 0, 200, 5, "pic", v => v + "%", x100), !under && c.route !== "pic" && m("💺 Amount on the ride", 0, 200, 5, "seat", v => v + "%", x100),
+      !under && c.route !== "pic" && m("💺 Feel it before you see it", -1, 1, 0.05, "lead", v => v === 0 ? "same time" : Math.abs(v).toFixed(2) + (v > 0 ? "s early" : "s late")),
       P && m("Speed", 0.25, 4, 0.05, "speed", v => v.toFixed(2) + "×"), m("Randomness", 0, 100, 5, "rand", v => v + "%", x100), m("Stutter cuts", 0, 16, 1, "chop", v => v ? v + " per second" : "none"), m("Smooth the edges", 0, 2, 0.1, "soft", v => v ? v.toFixed(1) + "s" : "off")),
     h("div", { className: "row" }, h("span", { className: "muted", textContent: "Where clips overlap:" }), seg([["mix", "Mix"], ["replace", "Replace"]], () => c.mode, v => edit(() => { c.mode = v; if (v === "replace") { l.clips.splice(l.clips.indexOf(c), 1); l.clips.push(c); } }, [l.out]))),
     h("div", { className: "row" },
@@ -311,6 +321,7 @@ function selPanel() {
     h("div", { className: "chips" }, ride.layers.map(l => { const b = h("button", { className: "sm" + (S.ticks.has(l.id) ? " on" : ""), textContent: (S.ticks.has(l.id) ? "✓ " : "") + l.name + (l.lock ? " 🔒" : ""), onclick: () => { S.ticks.has(l.id) ? S.ticks.delete(l.id) : S.ticks.add(l.id); refresh(); } }); b.style.borderLeft = "5px solid " + OUTS[l.out].color; return b; }),
       h("button", { className: "sm", textContent: n === ride.layers.length ? "None" : "All", onclick: () => { n === ride.layers.length ? S.ticks.clear() : ride.layers.forEach(l => S.ticks.add(l.id)); refresh(); } })),
     h("div", { className: "row" }, h("button", { className: S.only ? "on" : "", textContent: S.only ? "Playing only this part" : "Play only this part", onclick: () => { S.only = !S.only; if (S.only) { seek(s.a); play(true); } refresh(); } }),
+      h("button", { textContent: "Cut into its own piece", onclick: need(() => { edit(() => { for (const l of ls) R.carve(l, s.a, s.b); }, [...new Set(ls.map(l => l.out))]); S.sel = null; S.only = false; tool = "move"; if (ls.length === 1) { const c = ls[0].clips.find(c => Math.abs(c.start - s.a) < 0.03 && !R.hostsOf(ls[0]).has(c)); if (c) S.clip = c.id; } refresh(); say("Now it's its own piece. Tap a piece to set what it drives."); }) }),
       h("button", { textContent: "Copy", onclick: need(copySel) }), h("button", { textContent: "Cut", onclick: need(cutSel) }),
       h("button", { className: "go", textContent: "+ Add pattern here", onclick: () => patternSheet() }),
       h("button", { textContent: "Stretch", onclick: need(() => stretchSheet(ls, s)) }), h("button", { textContent: "Intensity", onclick: need(() => { let v = 1; sheet("Intensity", mini("Make this part", 0, 300, 5, () => 100, x => v = x / 100, x => x + "%", () => []), h("p", { className: "muted", textContent: "100% leaves it as it is." }), h("div", { className: "sheetfoot" }, h("button", { className: "go", textContent: "Apply", onclick: () => { each(c => { c.str *= v; }); dlg.close(); } }))); }) }),
@@ -318,7 +329,7 @@ function selPanel() {
       h("button", { textContent: "Add stutter cuts", onclick: need(() => { let v = 6; sheet("Stutter cuts", mini("How fast", 1, 16, 1, () => 6, x => v = x, x => x + " per second", () => []), h("div", { className: "sheetfoot" }, h("button", { className: "go", textContent: "Apply", onclick: () => { each(c => { c.chop = v; }); dlg.close(); } }), h("button", { textContent: "Remove stutters", onclick: () => { each(c => { c.chop = 0; }); dlg.close(); } }))); }) }),
       h("button", { textContent: "Vary it", onclick: need(() => { let a = 0.4; sheet("Vary it", mini("How different", 5, 100, 5, () => 40, v => a = v / 100, v => v + "%", () => []), h("div", { className: "sheetfoot" }, h("button", { className: "go", textContent: "Vary", onclick: () => { each(c => R.vary(c, a)); dlg.close(); } }))); }) }),
       h("button", { textContent: "Copy to another layer", onclick: need(() => sheet("Copy this part onto…", h("p", { className: "muted", textContent: "Everything highlighted lands on one layer, at the same times." }), h("div", { className: "chips" }, ride.layers.filter(l => !l.lock).map(l => h("button", { className: "sm", textContent: l.name, onclick: () => { const c = R.copyRange(ls.filter(x => x !== l), s.a, s.b); edit(() => R.pasteRange(ride, c, s.a, l)); dlg.close(); } }))), h("h3", { textContent: "Or a new layer" }), outButtons(o => { const c = R.copyRange(ls, s.a, s.b); edit(() => { const l = R.makeLayer(o, { name: freshName(o) }); ride.layers.push(l); R.pasteRange(ride, c, s.a, l); }); dlg.close(); }))) })),
-    h("div", { className: "row" }, h("span", { className: "muted", textContent: "This part drives:" }), FACE.map(([v, l]) => h("button", { className: "sm", textContent: l, onclick: need(() => each(c => { c.route = v; })) }))));
+    h("div", { className: "row" }, h("span", { className: "muted", textContent: "Make this part drive:" }), FACE.map(([v, l]) => h("button", { className: "sm", textContent: l, onclick: need(() => { each((c, l) => { if (!R.hostsOf(l).has(c)) c.route = v; }); say("That part is now its own piece, set to " + l.replace(/^\S+ /, "").toLowerCase() + "."); }) }))));
 }
 function copySel() { if (!S.sel || !active().length) return; clipboard = R.copyRange(active(), S.sel.a, S.sel.b); $("btnPaste").disabled = false; say("Copied. Move the playhead and tap Paste at playhead."); }
 function cutSel() { if (!S.sel || !active().length) return; copySel(); const ls = active(); edit(() => R.clearRange(ls, S.sel.a, S.sel.b), [...new Set(ls.map(l => l.out))]); }
@@ -339,7 +350,7 @@ function patternSheet() {
   const sel = h("select", { "aria-label": "Layer", onchange: () => { const v = sel.value; if (v.startsWith("new:")) { newOut = v.slice(4); target = null; } else { target = ride.layers.find(l => l.id === v); newOut = null; } } }, ride.layers.filter(l => !l.lock).map(l => h("option", { value: l.id, textContent: l.name })), Object.keys(OUTS).map(o => h("option", { value: "new:" + o, textContent: "New layer: " + OUTS[o].name })));
   sel.value = target ? target.id : "new:rumble";
   const outNow = () => target ? target.out : newOut, make = () => { const O = OUTS[outNow()], P = pts ? null : R.PATTERNS[pick], L = +lenBox.value > 0 ? +lenBox.value : P ? P.len : 4; return R.makeClip({ start: where, len: L, pat: pts ? "draw" : pick, ...(pts ? { pts } : {}), str: O.start, mode }); };
-  const add = h("button", { className: "go", textContent: "Add it", disabled: true, onclick: () => { const c = make(); edit(() => { let l = target; if (!l) { l = R.makeLayer(newOut, { name: freshName(newOut) }); ride.layers.push(l); } l.clips.push(c); R.grow(ride); S.clip = c.id; }); tool = "move"; dlg.close(); refresh(); } });
+  const add = h("button", { className: "go", textContent: "Add it", disabled: true, onclick: () => { const c = make(); edit(() => { let l = target; if (!l) { l = R.makeLayer(newOut, { name: freshName(newOut) }); ride.layers.push(l); } R.carve(l, c.start, c.start + c.len); l.clips.push(c); R.grow(ride); S.clip = c.id; }); tool = "move"; dlg.close(); refresh(); } });
   const again = h("button", { textContent: "Feel it", disabled: true, onclick: () => preview(outNow(), make()) }), cards = [];
   const card = (label, draw, on, note) => { const cv = h("canvas"), b = h("button", { className: "pat" }, cv, label, note && h("small", { textContent: note })); draw(cv); b.onclick = () => on(b); cards.push(b); return b; };
   const choose = (b, k, p) => { cards.forEach(x => x.classList.toggle("on", x === b)); pick = k; pts = p; add.disabled = again.disabled = false; preview(outNow(), make()); };
@@ -378,8 +389,8 @@ function ensureAudio() {
   }
 }
 const buzz = m => { if (typeof navigator.vibrate !== "function") return null; try { return navigator.vibrate(m); } catch (_) { return false; } };
-const H = { shockOn: false, peak: 0, lastShock: -1e9, busy: 0, rum: false, lastRum: -1e9, wind: false, flashOn: 0, flashEnd: 0, flashStart: 0, flashK: 1 };
-function quiet() { H.shockOn = H.rum = H.wind = false; H.busy = 0; H.flashEnd = 0; buzz(0); if (windG) windG.gain.setTargetAtTime(0, ac.currentTime, 0.04); $("strobeOverlay").style.opacity = 0; }
+const H = { lvl: 0, beat: 0, rest: 0, shockOn: false, peak: 0, lastShock: -1e9, busy: 0, rum: false, lastRum: -1e9, wind: false, flashOn: 0, flashEnd: 0, flashStart: 0, flashK: 1 };
+function quiet() { H.shockOn = H.rum = H.wind = false; H.busy = H.beat = H.rest = H.lvl = 0; H.flashEnd = 0; buzz(0); if (windG) windG.gain.setTargetAtTime(0, ac.currentTime, 0.04); $("strobeOverlay").style.opacity = 0; }
 function drive(seat, pic, arr, at, now, rate) {      // seat = what you feel, pic = what you see
   // Shock: one long hit, cut short if another is coming so fast patterns stay crisp
   if (set.haptics) {
@@ -393,8 +404,13 @@ function drive(seat, pic, arr, at, now, rate) {      // seat = what you feel, pi
     // Rumble: a stream of buzzes
     const rt = val("rumble.thr") / 100, ru = seat.rumble, was = H.rum;
     H.rum = set.rumble && (was ? ru > Math.max(0.01, rt - val("rumble.hang") / 100) : ru >= rt);
+    H.lvl = Math.min(H.lvl, ru);
     if (now >= H.busy) {
-      if (H.rum && (now - H.lastRum >= val("rumble.gap") || (!was && now - H.lastRum > 40))) { buzz(Math.max(20, Math.round(val("rumble.len") * (0.25 + 0.75 * ru)))); H.lastRum = now; reroll("rumble.thr", "rumble.hang", "rumble.gap", "rumble.len"); }
+      const beat = H.rum && now >= H.beat && (!was || ru > H.lvl + 0.22);   // a new beat gets its own buzz right away
+      if (H.rum && (beat || (now >= H.rest && now - H.lastRum >= val("rumble.gap")))) {
+        const s = R.buzzSpan(arr("rumble"), at, Math.max(val("rumble.len"), 260), rate), full = val("rumble.len") * (0.1 + 0.9 * (beat ? s.peak : ru));
+        const len = Math.max(28, beat && s.drops ? s.ms : Math.min(full, s.ms));
+        buzz(Math.round(len)); H.lastRum = now; H.beat = beat && s.drops ? now + len : 0; H.rest = H.beat && H.beat + 130; H.lvl = beat ? s.peak : ru; reroll("rumble.thr", "rumble.hang", "rumble.gap", "rumble.len"); }
       else if (was && !H.rum) buzz(0);
     }
   }
@@ -529,7 +545,7 @@ $("rideName").onchange = e => edit(() => { ride.name = e.target.value.trim() || 
 // ---------- screen ----------
 function showTab(n) { document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === n)); document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "tab-" + n)); sizeAll(); }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
-function buttons() { $("btnUndo").disabled = !undo.length; $("btnRedo").disabled = !redo.length; $("btnLoop").classList.toggle("on", set.loop); $("btnLoop").setAttribute("aria-pressed", set.loop); $("btnLoop").textContent = S.only && S.sel ? "Loop part" : "Loop"; $("tool").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tool === tool)); $("tlHint").textContent = tool === "sel" ? "Drag across the layers to highlight a part." : S.clip ? "Drag the clip to move it, or its ends to resize it." : "Tap a clip to choose it. Drag to slide the timeline."; }
+function buttons() { $("btnUndo").disabled = !undo.length; $("btnRedo").disabled = !redo.length; $("btnLoop").classList.toggle("on", set.loop); $("btnLoop").setAttribute("aria-pressed", set.loop); $("btnLoop").textContent = S.only && S.sel ? "Loop part" : "Loop"; $("tool").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tool === tool)); $("tlHint").textContent = tool === "sel" ? "Drag across the layers to highlight a part." : S.clip ? "Drag to move it, or drag its ends to resize it." : "Tap a piece to choose it. Patterns sit in the top half of the row, the effect under them in the bottom half. White line: what you'll feel."; }
 function refresh() { if (S.only && !S.sel) S.only = false; buildHeads(); sizeLanes(); clipPanel(); selPanel(); notes(); buttons(); $("rideName").value = ride.name; $("rideNotes").value = ride.notes; $("seek").max = ride.duration; if (ride.music) $("audioOffset").value = ride.music.offset; }
 const vctx = vz.getContext("2d"), mapEl = $("map"), mctx = mapEl.getContext("2d");
 function sizeAll() { for (const c of [vz, mapEl]) { const d = Math.min(2.5, devicePixelRatio || 1); c.width = Math.max(1, Math.round(c.clientWidth * d)); c.height = Math.max(1, Math.round(c.clientHeight * d)); } sizeLanes(); }

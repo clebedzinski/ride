@@ -49,7 +49,7 @@ const RideCore = (() => {
     rise:    curve("Rise and Dip", [[0, 0.5], [0.2, 1], [0.62, 0], [1, 0.5]], true),
     double:  curve("Double Peak", [[0, 0.5], [0.27, 1], [0.5, 0], [0.73, 1], [1, 0.5]], true),
 
-    heartbeat: { name: "Heartbeat", group: "Rhythm", len: 6, f: (u, t) => { const x = frac(t * 1.15); return Math.min(1, bump(x, 0.1, 0.055) + 0.7 * bump(x, 0.33, 0.06)); } },
+    heartbeat: { name: "Heartbeat", group: "Rhythm", len: 6, f: (u, t) => { const x = frac(t * 1.15); return Math.min(1, bump(x, 0.1, 0.065) + 0.7 * bump(x, 0.38, 0.065)); } },
     stutter:   { name: "Stutter", group: "Rhythm", len: 2, f: (u, t) => frac(t * 7) < 0.5 ? 1 : 0 },
     step:      { name: "Stutter Step", group: "Rhythm", len: 4, f: (u, t) => [1, 0, 1, 1, 0, 1, 0, 0][Math.floor(t * 7) % 8] },
     alarm:     { name: "Alarm Clock", group: "Rhythm", len: 5, f: (u, t) => { const x = frac(t); return x < 0.56 && frac(x / 0.14) < 0.55 ? 1 : 0; } },
@@ -68,7 +68,7 @@ const RideCore = (() => {
     dread:   { name: "Creeping Dread", group: "Suspense", len: 12, f: (u, t, p) => { const c = Math.floor(t / 1.7), jolt = hash(p.seed, c) > 0.72 - u * 0.35 ? bump(t - c * 1.7, 0.6, 0.07) : 0; return Math.min(1, (0.12 + 0.6 * u * u) * (0.65 + 0.35 * Math.sin(t * 2.4)) + jolt * (0.4 + 0.6 * u)); } },
     fake:    { name: "Fake-Out", group: "Suspense", len: 8, f: u => u < 0.52 ? 0.85 * smooth(u / 0.52) : u < 0.84 ? 0 : u < 0.9 ? 1 : 1 - (u - 0.9) * 8 },
     power:   { name: "Power Failure", group: "Suspense", len: 5, f: (u, t, p) => u > 0.82 ? 0 : hash(p.seed, Math.floor(t * 12)) < u * 0.9 ? 0.05 : 1 - u * 0.35 },
-    breath:  { name: "Last Breath", group: "Suspense", len: 14, f: (u, t, p) => { if (u > 0.88) return 0; const x = frac(1.4 * t - 0.6 * t * t / Math.max(p.T || p.L, 0.1)); return (1 - u * 0.6) * Math.min(1, bump(x, 0.1, 0.055) + 0.7 * bump(x, 0.33, 0.06)); } }
+    breath:  { name: "Last Breath", group: "Suspense", len: 14, f: (u, t, p) => { if (u > 0.88) return 0; const x = frac(1.4 * t - 0.6 * t * t / Math.max(p.T || p.L, 0.1)); return (1 - u * 0.6) * Math.min(1, bump(x, 0.1, 0.065) + 0.7 * bump(x, 0.38, 0.065)); } }
   };
 
   // One tap adds several matching clips on several layers.
@@ -145,35 +145,65 @@ const RideCore = (() => {
     }
     return o;
   }
+  // A pattern laid over an earlier piece in the same layer belongs to that piece: it follows the piece's
+  // picture/ride switch and amounts. Returns pattern -> the pieces under it.
+  function hostsOf(l) {
+    const map = new Map(), pieces = [];
+    for (const c of l.clips) {
+      const under = c.pat ? pieces.filter(o => Math.min(o.start + o.len, c.start + c.len) - Math.max(o.start, c.start) > 0.03) : [];
+      if (under.length) map.set(c, under); else pieces.push(c);
+    }
+    return map;
+  }
   // side: "pic" = what you see, "seat" = what you feel
   function compile(ride, pool, out, side) {
     const O = OUTS[out], n = Math.max(1, Math.ceil(ride.duration * HZ) + 1), buf = new Float32Array(n);
-    const solo = ride.layers.some(l => l.solo), tiltPic = O.bi && side === "pic";
+    const solo = ride.layers.some(l => l.solo), tiltPic = O.bi && side === "pic", jobs = [];
+    // On steady effects a pattern shapes what's under it. Sudden ones (shock, strobe) just add hits.
+    const shapes = out === "rumble" || out === "wind";
     for (const l of ride.layers) {
       if (l.out !== out || l.mute || (solo && !l.solo && !tiltPic)) continue;
+      const hosts = hostsOf(l);
       for (const c of l.clips) {
-        if (c.route !== "both" && c.route !== side) continue;
-        const amt = c.str * (side === "pic" ? c.pic : c.seat);
-        const st = c.start - (side === "seat" ? c.lead : 0);
-        const i0 = Math.max(0, Math.round(st * HZ)), i1 = Math.min(n, Math.max(i0 + 1, Math.round((st + c.len) * HZ)));
-        if (i1 <= i0) continue;
-        const r = Math.round(c.soft * HZ / 2), pad = r * 2, m = i1 - i0;
-        let tmp = new Float32Array(m + pad * 2);
-        for (let i = 0; i < m; i++) tmp[i + pad] = rawAt(c, Math.max(0, (i + i0) / HZ - st), O.bi, pool) * amt;
-        if (r) tmp = boxBlur(boxBlur(tmp, r), r);
-        for (let i = 0; i < tmp.length; i++) {
-          const at = i0 - pad + i; if (at < 0 || at >= n) continue;
-          const v = tmp[i], inside = i >= pad && i < pad + m;
-          if (c.mode === "replace") { if (inside) buf[at] = v; }
-          else if (O.bi) buf[at] += v;
-          else { const a = clamp(buf[at], 0, 1), b = clamp(v, 0, 1); buf[at] = a + b - a * b; }
+        const add = (own, a, b) => { if (own.route === "both" || own.route === side) jobs.push({ c, a, b, amt: c.str * (side === "pic" ? own.pic : own.seat), lead: side === "seat" ? own.lead : 0, late: !!c.pat && c.mode === "mix" && shapes }); };
+        const end = c.start + c.len, under = (hosts.get(c) || []).slice().sort((x, y) => x.start - y.start);
+        let from = c.start;
+        for (const o of under) {
+          const a = Math.max(from, o.start), b = Math.min(end, o.start + o.len); if (b <= a) continue;
+          if (a - from > 0.03) add(c, from, a);
+          add(o, a, b); from = b;
         }
+        if (!under.length || end - from > 0.03) add(c, from, end);
+      }
+    }
+    for (const late of [false, true]) for (const j of jobs) {
+      if (j.late !== late) continue;
+      const { c, amt } = j, st = c.start - j.lead, i0 = Math.max(0, Math.round(st * HZ)), i1 = Math.min(n, Math.max(i0 + 1, Math.round((st + c.len) * HZ)));
+      if (i1 <= i0) continue;
+      const w0 = Math.round((j.a - j.lead) * HZ), w1 = Math.max(w0 + 1, Math.round((j.b - j.lead) * HZ)), first = j.a <= c.start + 0.001, last = j.b >= c.start + c.len - 0.001;
+      const r = Math.round(c.soft * HZ / 2), pad = r * 2, m = i1 - i0;
+      let tmp = new Float32Array(m + pad * 2);
+      for (let i = 0; i < m; i++) tmp[i + pad] = rawAt(c, Math.max(0, (i + i0) / HZ - st), O.bi, pool);
+      if (r) tmp = boxBlur(boxBlur(tmp, r), r);
+      for (let i = 0; i < tmp.length; i++) {
+        const at = i0 - pad + i; if (at < 0 || at >= n || (at < w0 && !first) || (at >= w1 && !last)) continue;
+        const v = tmp[i] * amt, inside = i >= pad && i < pad + m;
+        if (c.mode === "replace") { if (inside) buf[at] = v; }
+        else if (O.bi) buf[at] += v;
+        else if (late) { const b = clamp(buf[at], 0, 1); buf[at] = Math.max(clamp(v, 0, 1), inside ? b * (1 - 0.92 * Math.min(1, amt * 1.3) * (1 - clamp(tmp[i], 0, 1))) : b); }
+        else { const a = clamp(buf[at], 0, 1), b = clamp(v, 0, 1); buf[at] = a + b - a * b; }
       }
     }
     // Tilts get slightly rounded corners so a cut never snaps the seat.
     const res = O.bi ? boxBlur(buf, Math.round(HZ * 0.1)) : buf;
     for (let i = 0; i < n; i++) res[i] = clamp(res[i], O.bi ? -1 : 0, 1);
     return res;
+  }
+  // How long a buzz should last (ms) so it ends when the effect drops away, and how strong it gets.
+  function buzzSpan(arr, t, maxMs, rate) {
+    const i = Math.max(0, Math.floor(t * HZ)), e = Math.min(arr.length, i + Math.ceil(maxMs / 1000 * rate * HZ)); let peak = arr[i] || 0;
+    for (let j = i; j < e; j++) { if (arr[j] > peak) peak = arr[j]; else if (arr[j] < peak * 0.5) return { ms: (j - i) / HZ * 1000 / rate, peak, drops: true }; }
+    return { ms: maxMs, peak, drops: false };
   }
   const at = (arr, t) => arr && arr.length ? arr[clamp(Math.floor(t * HZ + 1e-6), 0, arr.length - 1)] : 0;
 
@@ -334,6 +364,6 @@ const RideCore = (() => {
   }
 
   return { HZ, RAIL_HZ, OUTS, PATTERNS, SCENES, clamp, noise, newId, makeClip, makeLayer, newRide, addData, dataLen, rawAt, compile, at, isWhole, findClip,
-    splitClip, copyRange, clearRange, carve, convert, pasteRange, stretchRange, grow, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic };
+    splitClip, copyRange, clearRange, carve, convert, pasteRange, stretchRange, grow, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic, hostsOf, buzzSpan };
 })();
 if (typeof module !== "undefined") module.exports = RideCore;
