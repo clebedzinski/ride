@@ -12,7 +12,7 @@
 :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --panel2:#212a36; --line:#323c49; --text:#e9eff6; --muted:#9aa7b6; --accent:#ff6b1a; --cyan:#00d2ff; --bad:#f85149; --ok:#2ea04f; --rowh:54px; --headw:104px; }
 * { box-sizing:border-box; margin:0; min-width:0; }
 [hidden] { display:none !important; }
-body { background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding-bottom:132px; overflow-x:clip; }
+body { background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding-bottom:182px; overflow-x:clip; }
 button,select,input,textarea { font:inherit; color:inherit; }
 button { background:var(--panel2); border:1px solid var(--line); border-radius:8px; min-height:42px; padding:6px 13px; font-weight:600; font-size:14px; cursor:pointer; touch-action:manipulation; }
 button:disabled { opacity:.4; cursor:default; }
@@ -74,8 +74,12 @@ main { max-width:1300px; margin:0 auto; padding:10px; }
 
 #player { position:fixed; left:0; right:0; bottom:0; z-index:50; background:#161b22f5; border-top:1px solid var(--line); padding:6px 10px calc(8px + env(safe-area-inset-bottom)); }
 #player .in { max-width:1300px; margin:0 auto; display:grid; gap:2px; }
-#seek { height:26px; } #player .row { justify-content:center; gap:6px; flex-wrap:nowrap; }
-#player button { padding:6px 10px; } #btnPlay { min-width:78px; } #time { font-size:12.5px; font-variant-numeric:tabular-nums; min-width:86px; text-align:center; }
+#seek { height:26px; }
+#player svg { width:24px; height:24px; fill:currentColor; display:block; margin:auto; }
+#player button { padding:6px; min-width:46px; } .deck { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; } .deck > :last-child { justify-self:end; } .keys { display:flex; gap:6px; }
+#btnPlay { min-width:62px; } #btnPlay svg { width:28px; height:28px; } #btnPlay .q, #btnPlay.playing .p, #btnMute .off2, #btnMute.off .on2 { display:none; } #btnPlay.playing .q, #btnMute.off .off2 { display:inline; }
+#time { font-size:12.5px; line-height:1.35; font-variant-numeric:tabular-nums; }
+.vol { display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:center; margin-top:4px; }
 #rate { width:auto; min-height:42px; padding:4px 6px; font-size:14px; }
 
 dialog { margin:auto; width:min(640px,calc(100vw - 16px)); max-height:88dvh; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:0; }
@@ -87,8 +91,8 @@ dialog::backdrop { background:#000a; }
 .note { display:flex; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0; font-size:14px; } .note span { flex:1; overflow-wrap:anywhere; }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; text-align:center; } .stats b { display:block; font-size:17px; font-variant-numeric:tabular-nums; } .stats span { font-size:12px; color:var(--muted); }
 body.big #stageCard { display:none; } body.big { --rowh:62px; }
-@media (max-height:480px) and (orientation:landscape) { header h1 { display:none; } #viz { height:62vh; } body { padding-bottom:104px; } }
-@media (min-width:700px) { .tools { grid-template-columns:repeat(10,minmax(0,1fr)); } }
+@media (max-height:480px) and (orientation:landscape) { header h1 { display:none; } #viz { height:62vh; } body { padding-bottom:104px; } #player .in { grid-template-columns:3fr 2fr; column-gap:14px; } #seek { grid-column:1/-1; } .vol { margin:0; } }
+@media (min-width:700px) { #player .in { grid-template-columns:3fr 2fr; column-gap:18px; } #seek { grid-column:1/-1; } .vol { margin:0; } body { padding-bottom:120px; } .tools { grid-template-columns:repeat(10,minmax(0,1fr)); } }
 @media (min-width:900px) { :root { --headw:150px; } #map { width:170px; height:110px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
@@ -174,7 +178,7 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
     <p class="muted">Tap the button. You should feel three strong buzzes. If you feel nothing, your phone is blocking it: turn off <b>Silent</b>, <b>Do not disturb</b> and <b>Power saving</b>, then open <b>Settings → Sounds and vibration → Vibration intensity</b> and slide everything up.</p>
     <div class="row"><button id="btnTest">Test vibration</button></div><div id="hapMsg" class="muted" role="status"></div></div>
   <div class="card" id="padCtl"><h2>Game controller</h2><p class="muted" id="gpStatus">None found. Connect one and press any button.</p></div>
-  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>S: split at the cursor. Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste. Delete: remove the selection. Esc: deselect.</p></div>
+  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>Home: back to the beginning. Comma and period: skip to the previous or next piece edge.<br>S: split at the cursor. Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste. Delete: remove the selection. Esc: deselect.</p></div>
 </div></section>
 
 <section id="tab-files" class="view"><div class="grid">
@@ -193,9 +197,21 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
 
 <div id="player"><div class="in">
   <input type="range" id="seek" min="0" max="30" step="0.01" value="0" aria-label="Position in the ride" />
-  <div class="row"><button id="btnBack" aria-label="Back 5 seconds">−5s</button><button class="go" id="btnPlay">Play</button><button id="btnFwd" aria-label="Forward 5 seconds">+5s</button>
-    <span id="time"></span><button id="btnLoop">Loop</button>
-    <select id="rate" aria-label="Playback speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="1.5">1½×</option><option value="2">2×</option></select></div>
+  <div class="deck">
+    <span id="time"></span>
+    <div class="keys">
+      <button id="btnStart" aria-label="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2.4v14H4zM14 5v14L6.8 12zM22 5v14l-7.200-7z"/></svg></button>
+      <button id="btnPrev" aria-label="Skip back to the previous piece edge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.600v14H5zM19 5v14L8.500 12z"/></svg></button>
+      <button class="go" id="btnPlay" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p" d="M7 4.500v15l13-7.500z"/><path class="q" d="M6.500 4.500h4v15h-4zM13.500 4.500h4v15h-4z"/></svg></button>
+      <button id="btnNext" aria-label="Skip ahead to the next piece edge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.400 5H19v14h-2.600zM5 5v14l10.500-7z"/></svg></button>
+    </div>
+    <button id="btnLoop" aria-label="Loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h9.500V4l4.500 4-4.500 4V9H7a2 2 0 0 0-2 2v2H3v-2a4 4 0 0 1 4-4zm10 10H7.500v3L3 16l4.500-4v3H17a2 2 0 0 0 2-2v-2h2v2a4 4 0 0 1-4 4z"/></svg></button>
+  </div>
+  <div class="vol">
+    <button id="btnMute" aria-label="Mute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4.500v-15L7 9z"/><path class="on2" d="M14.500 8.200a5 5 0 0 1 0 7.600l1.300 1.500a7 7 0 0 0 0-10.600zM17.700 4.600a10 10 0 0 1 0 14.800l1.300 1.500a12 12 0 0 0 0-17.800z"/><path class="off2" d="m21.500 9.900-1.400-1.400-2.100 2.100-2.100-2.100-1.400 1.400 2.100 2.100-2.100 2.100 1.400 1.400 2.100-2.100 2.100 2.100 1.400-1.400-2.100-2.100z"/></svg></button>
+    <input type="range" id="vol" min="0" max="100" step="1" aria-label="Volume" />
+    <select id="rate" aria-label="Playback speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="1.5">1½×</option><option value="2">2×</option></select>
+  </div>
 </div></div>
 <dialog id="dlg"></dialog>
 <script src="core.js"></script>

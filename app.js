@@ -41,7 +41,7 @@ const CTL = {
   "pad.sens": ["Camera speed", 0.2, 2.5, 0.1, 1, v => v.toFixed(1) + "×", "slow", "fast"],
   "rec.thr": ["Smallest jolt that counts as a shock", 0.3, 4, 0.1, 1.6, v => v.toFixed(1) + "g", "light bumps", "big slams"]
 };
-const set = Object.assign({ v: {}, r: {}, haptics: true, shock: true, rumble: true, wind: false, strobe: false, loop: true, rate: 1, view: "3rd", invert: false, cam: null, curves: [] }, load("ride.settings.v2", {}));
+const set = Object.assign({ v: {}, r: {}, haptics: true, shock: true, rumble: true, wind: false, strobe: false, vol: 100, mute: false, loop: true, rate: 1, view: "3rd", invert: false, cam: null, curves: [] }, load("ride.settings.v2", {}));
 if (load("ride.settings.v2", null) === null) { try { if (localStorage.getItem("ride.haptics") === "off") set.haptics = false; } catch (_) {} }
 let setT = 0; const saveSet = () => { clearTimeout(setT); setT = setTimeout(() => store("ride.settings.v2", set), 250); };
 const roll = {};       // the current random draw for each slider
@@ -550,7 +550,7 @@ function drive(seat, pic, arr, at, now, rate) {      // seat = what you feel, pi
   }
   if (set.wind && windG) {
     const w = seat.wind, th = drift("wind.thr") / 100; H.wind = H.wind ? w > Math.max(0.01, th - drift("wind.hang") / 100) : w >= th;
-    windG.gain.setTargetAtTime(H.wind ? w * drift("wind.vol") / 100 : 0, ac.currentTime, 0.06); windF.frequency.setTargetAtTime(230 + w * 950, ac.currentTime, 0.06);
+    windG.gain.setTargetAtTime(H.wind ? w * drift("wind.vol") / 100 * loud() : 0, ac.currentTime, 0.06); windF.frequency.setTargetAtTime(230 + w * 950, ac.currentTime, 0.06);
   }
   if (set.strobe) {
     if (pic.strobe >= val("strobe.thr") / 100 && now - H.flashStart >= val("strobe.hold") * 1.2) { H.flashStart = now; H.hold = val("strobe.hold"); H.flashEnd = now + H.hold; H.flashK = val("strobe.op") / 100 * (0.5 + 0.5 * pic.strobe); reroll("strobe.thr", "strobe.hold", "strobe.op"); }
@@ -581,11 +581,22 @@ function syncMusic(jump) {       // plays whichever piece of the song is under t
 function play(on) {
   if (on && recording) return say("Stop recording first."); if (on === playing) return; stopPreview(); playing = on;
   if (on) { const [a, b] = range(); if (t < a || t >= b - 0.02) t = a; ensureAudio(); syncMusic(true); } else { song.pause(); quiet(); }
-  keepAwake(on); $("btnPlay").textContent = on ? "Pause" : "Play";
+  keepAwake(on); $("btnPlay").classList.toggle("playing", on); $("btnPlay").setAttribute("aria-label", on ? "Pause" : "Play");
 }
 function seek(x) { t = clamp(x, 0, ride.duration); H.shockOn = false; if (playing) syncMusic(true); }
 const jumpTo = x => { view.follow = true; seek(x); if (X(t) < 0 || X(t) > W) { view.t0 = t - W * 0.3 / view.pps; laneDirty = true; } };
-$("btnPlay").onclick = () => play(!playing); $("btnBack").onclick = () => jumpTo(t - 5); $("btnFwd").onclick = () => jumpTo(t + 5);
+$("btnPlay").onclick = () => play(!playing); // Skip buttons stop at every start and end of every piece, on every row including music.
+function skip(dir) {
+  const gap = dir < 0 && playing ? 0.45 * set.rate : clamp(4 / view.pps, 0.012, 0.08);   // nearly-touching edges count as one stop unless zoomed in
+  let best = dir < 0 ? 0 : ride.duration;
+  for (const list of [segs(), ...ride.layers.map(l => l.clips)]) for (const c of list) for (const e of [c.start, c.start + c.len]) if (dir < 0 ? e < t - gap && e > best : e > t + gap && e < best) best = e;
+  jumpTo(best);
+}
+$("btnStart").onclick = () => jumpTo(0); $("btnPrev").onclick = () => skip(-1); $("btnNext").onclick = () => skip(1);
+const loud = () => set.mute ? 0 : (set.vol / 100) ** 1.5;
+function showVol() { $("vol").value = set.mute ? 0 : set.vol; const off = set.mute || !set.vol; $("btnMute").classList.toggle("off", off); $("btnMute").setAttribute("aria-label", off ? "Unmute" : "Mute"); }
+$("vol").oninput = e => { set.vol = +e.target.value; set.mute = false; showVol(); saveSet(); };
+$("btnMute").onclick = () => { if (set.mute || !set.vol) { set.mute = false; if (!set.vol) set.vol = 60; } else set.mute = true; showVol(); saveSet(); }; showVol();
 $("seek").oninput = e => jumpTo(+e.target.value);
 $("btnLoop").onclick = () => { set.loop = !set.loop; saveSet(); buttons(); };
 $("rate").value = String(set.rate); $("rate").onchange = e => { set.rate = +e.target.value; saveSet(); song.playbackRate = set.rate; };
@@ -623,7 +634,7 @@ $("btnOrbit").onclick = async () => { if (!orbit) await askMotion(); orbit = !or
 window.addEventListener("keydown", e => {
   if (dlg.open || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return; const k = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) { const f = { z: () => e.shiftKey ? restore(redo, undo) : restore(undo, redo), y: () => restore(redo, undo), c: S.sel.size && copySel, x: S.sel.size && cutSel, v: clipboard && paste }[k]; if (f) { e.preventDefault(); f(); } return; }
-  if (k === "s") split(); if (k === "escape") deselect();
+  if (k === "s") split(); if (k === "home") { e.preventDefault(); jumpTo(0); } if (k === ",") skip(-1); if (k === ".") skip(1); if (k === "escape") deselect();
   if (e.code === "Space") { e.preventDefault(); play(!playing); } else if ((k === "delete" || k === "backspace") && S.sel.size) delSel();
   else if (k === "arrowleft") cam.yaw -= 0.08; else if (k === "arrowright") cam.yaw += 0.08; else if (k === "arrowup") { e.preventDefault(); cam.pitch = Math.min(1.5, cam.pitch + 0.08); } else if (k === "arrowdown") { e.preventDefault(); cam.pitch = Math.max(-1.2, cam.pitch - 0.08); }
 });
@@ -687,7 +698,7 @@ function showTab(n) { document.querySelectorAll(".tab").forEach(b => b.classList
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function buttons() {
   const n = S.sel.size, one = picked().clips.length === 1 && n === 1, on = (id, v) => { $(id).classList.toggle("on", !!v); $(id).setAttribute("aria-pressed", !!v); };
-  $("btnUndo").disabled = !undo.length; $("btnRedo").disabled = !redo.length; on("btnLoop", set.loop); $("btnLoop").textContent = S.only && n ? "Loop part" : "Loop";
+  $("btnUndo").disabled = !undo.length; $("btnRedo").disabled = !redo.length; on("btnLoop", set.loop); $("btnLoop").setAttribute("aria-label", S.only && n ? "Loop this part" : "Loop");
   $("bSelect").textContent = n ? "Deselect" : S.multi ? "Cancel" : "Select"; on("bSelect", S.multi || n);
   for (const b of ["bMove", "bCopy", "bCut", "bDel"]) $(b).disabled = !n; $("bEdit").disabled = !one; $("bPaste").disabled = !clipboard; on("bMove", S.move);
   $("tlHint").textContent = S.move ? "Drag the selection to move it" + (n === 1 ? ", or its ends to resize it." : ".") : S.multi ? "Tap pieces to add them or take them off." : n ? "Tap Select first if you want to pick several." : "Tap a piece to select it. Hold and drag to move the cursor, and keep holding still to zoom in. Two fingers slide the view. White line: what you'll feel.";
@@ -706,7 +717,7 @@ function frame(now) {
     const sg = songURL && segNow(); if ((sg?.id || null) !== segOn) syncMusic();
     if (sg && !song.paused && !song.seeking) { const d = song.currentTime - songT(sg); if (Math.abs(d) > 0.25) t = clamp(t + d, 0, ride.duration); else t += d * 0.08; }
     if (t >= b || t < a - 0.3) { if (set.loop) { t = a; quiet(); syncMusic(true); } else { t = Math.min(b, ride.duration); play(false); } }
-    if (playing) { const v = drift("music.vol") / 100; if (Math.abs(song.volume - v) > 0.01) song.volume = v; }
+    if (playing) { const v = drift("music.vol") / 100 * loud(); if (Math.abs(song.volume - v) > 0.01) song.volume = v; }
   }
   if (pv) { pv.t += dt; if (pv.t >= pv.len) { pv = null; quiet(); } }
   const seat = {}, pic = {}; for (const o in OUTS) { seat[o] = pv ? (pv.out === o ? R.at(pv.seat, pv.t) : 0) : R.at(comp.seat[o], t); pic[o] = pv ? (pv.out === o ? R.at(pv.pic, pv.t) : 0) : R.at(comp.pic[o], t); }
