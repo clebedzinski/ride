@@ -122,6 +122,7 @@ const RideCore = (() => {
     } else if (c.pat === "draw") {
       const p = c.pts, x = clamp(ts / c.pl, 0, 1) * (p.length - 1), i = Math.floor(x);
       v = p[i] + ((p[i + 1] ?? p[i]) - p[i]) * (x - i);
+      if (c.mid) { v = v * 2 - 1; if (!bi) v = Math.abs(v); }
     } else {
       const P = PATTERNS[c.pat] || PATTERNS.steady; ts = clamp(ts, 0, c.pl);
       v = P.f(clamp(ts / c.pl, 0, 1), ts * c.speed, { L: c.pl, T: c.pl * c.speed, seed: c.seed, bi });
@@ -220,12 +221,6 @@ const RideCore = (() => {
     for (const x of [a, b]) for (const c of l.clips.slice()) if (c.start < x - 0.02 && c.start + c.len > x + 0.02) splitClip(l, c, x);
     return l.clips.filter(c => c.start >= a - 0.021 && c.start + c.len <= b + 0.021);
   }
-  function copyRange(layers, a, b) {   // works on throwaway copies
-    return { len: b - a, rows: layers.map(l => {
-      const t = { clips: l.clips.map(c => ({ ...c })) };
-      return { layer: l.id, out: l.out, clips: carve(t, a, b).map(c => { const o = { ...c, start: c.start - a }; delete o.link; return o; }) };
-    }).filter(r => r.clips.length) };
-  }
   function clearRange(layers, a, b) { for (const l of layers) { const gone = new Set(carve(l, a, b)); l.clips = l.clips.filter(c => !gone.has(c)); } }
   function convert(c, from, to) {     // retune a clip that moves to a different kind of effect
     if (from === to || OUTS[from].bi === OUTS[to].bi) return c;
@@ -243,19 +238,8 @@ const RideCore = (() => {
     }
     grow(ride); return made;
   }
-  function stretchRange(ride, layers, a, b, len, push) {
-    const f = len / (b - a), d = len - (b - a);
-    for (const l of layers) {
-      const mine = new Set(carve(l, a, b));
-      if (push) { for (const c of l.clips) if (!mine.has(c) && c.start >= b - 0.021) { c.start += d; delete c.link; } }
-      else if (d > 0) { const gone = new Set(carve(l, b, b + d).filter(c => !mine.has(c))); l.clips = l.clips.filter(c => !gone.has(c)); }
-      for (const c of mine) { c.start = a + (c.start - a) * f; c.len *= f; c.k /= f; }
-    }
-    if (push && layers.length === ride.layers.length) { ride.duration = Math.max(1, ride.duration + d); for (const m of ride.comments) if (m.t >= b) m.t += d; else if (m.t > a) m.t = a + (m.t - a) * f; }
-    grow(ride);
-  }
   function grow(ride) { for (const l of ride.layers) for (const c of l.clips) ride.duration = Math.max(ride.duration, c.start + c.len); }
-  const LINKED = ["start", "len", "s0", "k", "pl", "pat", "pts", "data", "speed", "rand", "seed", "chop"];
+  const LINKED = ["start", "len", "s0", "k", "pl", "pat", "pts", "mid", "data", "speed", "rand", "seed", "chop"];
   function syncLinks(ride, c) {
     if (!c.link) return [];
     const outs = [];
@@ -268,6 +252,36 @@ const RideCore = (() => {
     c.chop = amount > 0.25 ? Math.round(3 + amount * 6 + Math.random() * 3) : c.chop;
     c.str *= 1 - amount * 0.2 * Math.random();
   }
+
+  // Cuts one long recorded bar into natural pieces: around each hit for sudden effects, at calm spots
+  // or changes for steady ones. Silent stretches are left empty. What you feel stays the same.
+  function breakClip(l, c, pool) {
+    const n = Math.floor(c.len * HZ + 1e-6), at = l.clips.indexOf(c); if (!c.data || n < 10 || at < 0) return;
+    const bi = OUTS[l.out].bi, sudden = l.out === "shock" || l.out === "strobe", v = new Float32Array(n), sum = new Float64Array(n + 1), cuts = []; let top = 0.001;
+    for (let i = 0; i < n; i++) { v[i] = Math.abs(rawAt(c, i / HZ, bi, pool)); top = Math.max(top, v[i]); }
+    for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + v[i] / top;
+    const avg = (a, b) => { a = Math.max(0, a); b = Math.min(n, b); return b > a ? (sum[b] - sum[a]) / (b - a) : 0; };
+    if (sudden) {
+      let s = -1, quiet = 0;
+      for (let i = 0; i < n; i++) { if (v[i] > 0.015) { if (s < 0) s = Math.max(0, i - 1); quiet = 0; } else if (s >= 0 && ++quiet > 8) { cuts.push([s, i - quiet + 2]); s = -1; } }
+      if (s >= 0) cuts.push([s, n]);
+    } else {
+      const min = Math.round(HZ * (bi ? 0.8 : 0.6)), max = HZ * (bi ? 5 : 3.5); let s = 0;
+      while (n - s > max) {
+        let best = s + min, score = -1e9;
+        for (let i = s + min; i <= Math.min(s + max, n - min); i++) { const x = (bi ? -3 * avg(i - 2, i + 3) : 0) + Math.abs(avg(i, i + 14) - avg(i - 14, i)) * (bi ? 0.3 : 2) - (bi ? 0 : 0.5 * avg(i - 2, i + 3)) - Math.abs(i - s - max * 0.5) / max * 0.25; if (x > score) { score = x; best = i; } }
+        cuts.push([s, best]); s = best;
+      }
+      cuts.push([s, n]);
+    }
+    const out = [];
+    for (const [a, b] of cuts) {
+      let m = 0; for (let i = a; i < Math.min(b, n); i++) m = Math.max(m, v[i]); if (m < 0.012) continue;
+      const o = { ...c, id: newId("c"), start: c.start + a / HZ, len: (b >= n ? c.len : b / HZ) - a / HZ, s0: c.s0 + a / HZ * c.k }; delete o.link; out.push(o);
+    }
+    l.clips.splice(at, 1, ...out);
+  }
+  function toPieces(ride, pool, over = 0) { for (const l of ride.layers) for (const c of l.clips.slice()) if (c.data && c.len > over) breakClip(l, c, pool); ride.pieces = true; return ride; }
 
   // ---------- getting older rides and recordings into layers ----------
   function fromSamples(s, pool, base) {
@@ -304,7 +318,8 @@ const RideCore = (() => {
     }
     if (!Array.isArray(obj.layers) || !(obj.duration > 0)) throw new Error("That isn't a ride file.");
     for (const id in obj.data || {}) { const d = obj.data[id]; if (d && d.hz > 0 && Array.isArray(d.v) && d.v.length) pool[id] = { hz: d.hz, bi: !!d.bi, v: d.v.map(x => Number.isFinite(x) ? x : 0) }; }
-    const ride = newRide({ ...base, duration: Math.min(obj.duration, 7200), music: obj.music && typeof obj.music === "object" ? { name: text(obj.music.name), offset: +obj.music.offset || 0 } : null });
+    const ride = newRide({ ...base, duration: Math.min(obj.duration, 7200), pieces: !!obj.pieces, music: obj.music && typeof obj.music === "object" ? { name: text(obj.music.name), offset: +obj.music.offset || 0 } : null });
+    if (ride.music && Array.isArray(obj.music.segs)) ride.music.segs = obj.music.segs.filter(s => s && s.start >= 0 && s.len > 0 && s.src >= 0).map(s => ({ id: newId("s"), start: s.start, len: s.len, src: s.src }));
     for (const l of obj.layers) {
       if (!l || !OUTS[l.out]) continue;
       const L = makeLayer(l.out, { name: text(l.name) || OUTS[l.out].name, mute: !!l.mute, solo: !!l.solo, lock: !!l.lock, fold: !!l.fold });
@@ -312,7 +327,7 @@ const RideCore = (() => {
         const ok = c && c.len > 0 && c.start >= 0 && (c.data ? pool[c.data] : c.pat === "draw" ? Array.isArray(c.pts) && c.pts.length > 1 : PATTERNS[c.pat]);
         if (!ok) continue;
         const o = makeClip({}); for (const k in o) if (typeof c[k] === typeof o[k]) o[k] = c[k];
-        o.id = newId("c"); if (c.data) o.data = c.data; else { o.pat = c.pat; o.pl = c.pl > 0 ? c.pl : c.len * o.k; if (c.pts) o.pts = c.pts.map(x => clamp(+x || 0, 0, 1)); }
+        o.id = newId("c"); if (c.data) o.data = c.data; else { o.pat = c.pat; o.pl = c.pl > 0 ? c.pl : c.len * o.k; if (c.pts) o.pts = c.pts.map(x => clamp(+x || 0, 0, 1)); if (c.mid) o.mid = true; }
         if (typeof c.link === "string") o.link = c.link;
         L.clips.push(o);
       }
@@ -364,6 +379,6 @@ const RideCore = (() => {
   }
 
   return { HZ, RAIL_HZ, OUTS, PATTERNS, SCENES, clamp, noise, newId, makeClip, makeLayer, newRide, addData, dataLen, rawAt, compile, at, isWhole, findClip,
-    splitClip, copyRange, clearRange, carve, convert, pasteRange, stretchRange, grow, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic, hostsOf, buzzSpan };
+    splitClip, clearRange, carve, convert, pasteRange, grow, breakClip, toPieces, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic, hostsOf, buzzSpan };
 })();
 if (typeof module !== "undefined") module.exports = RideCore;

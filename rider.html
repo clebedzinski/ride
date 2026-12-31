@@ -55,12 +55,13 @@ main { max-width:1300px; margin:0 auto; padding:10px; }
 .hrow.fold { height:24px; grid-template-rows:1fr; padding:0 3px; }
 .hrow button { min-height:0; padding:0 4px; font-size:12.5px; border-radius:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hname { background:none; border:0; text-align:left; }
-.hrow .ms { display:grid; grid-template-columns:1fr 1fr 1fr; gap:3px; } .hrow .ms button { font-size:11.5px; }
-#corner { height:58px; padding:6px; font-size:12px; color:var(--muted); display:grid; align-content:end; }
+.hrow .ms { display:grid; grid-template-columns:1fr 1fr; gap:3px; } .hrow .ms button { font-size:11.5px; }
+#corner { height:70px; padding:6px 4px; display:grid; align-content:end; } #corner button { padding:2px 4px; font-size:12px; }
 #lanes { width:100%; display:block; touch-action:none; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; }
 .seg { display:inline-flex; } .seg button { border-radius:0; margin-left:-1px; } .seg button:first-child { border-radius:8px 0 0 8px; } .seg button:last-child { border-radius:0 8px 8px 0; }
-#clipPanel,#selPanel { border-color:var(--cyan); }
+#selPanel { border-color:var(--cyan); }
+.tools { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; } .tools button { padding:4px 2px; font-size:13.5px; min-height:44px; }
 .minis { display:grid; gap:2px 18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); }
 .mini label { display:flex; justify-content:space-between; font-size:13px; } .mini output { font-variant-numeric:tabular-nums; }
 
@@ -87,6 +88,7 @@ dialog::backdrop { background:#000a; }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; text-align:center; } .stats b { display:block; font-size:17px; font-variant-numeric:tabular-nums; } .stats span { font-size:12px; color:var(--muted); }
 body.big #stageCard { display:none; } body.big { --rowh:62px; }
 @media (max-height:480px) and (orientation:landscape) { header h1 { display:none; } #viz { height:62vh; } body { padding-bottom:104px; } }
+@media (min-width:700px) { .tools { grid-template-columns:repeat(10,minmax(0,1fr)); } }
 @media (min-width:900px) { :root { --headw:150px; } #map { width:170px; height:110px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
@@ -122,18 +124,16 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
   </div>
 
   <div class="card" id="editCard">
-    <div class="row">
-      <div class="seg" id="tool"><button data-tool="move">Move pieces</button><button data-tool="sel">Highlight</button></div>
-      <button class="go" id="btnAddPat">+ Add pattern</button>
-      <button id="btnUndo" aria-label="Undo">↶ Undo</button><button id="btnRedo" aria-label="Redo">↷ Redo</button>
-      <button class="sm" id="zoomOut" aria-label="Zoom out">−</button><button class="sm" id="zoomIn" aria-label="Zoom in">+</button><button class="sm" id="zoomFit">Fit</button>
-      <button class="sm" id="btnBig">Bigger editor</button>
+    <div class="tools">
+      <button id="bSelect">Select</button><button id="bMove" disabled>Move</button><button id="bSplit">Split</button><button id="bEdit" disabled>Edit</button><button id="bDel" disabled>Delete</button>
+      <button id="bCopy" disabled>Copy</button><button id="bCut" disabled>Cut</button><button id="bPaste" disabled>Paste</button><button id="btnUndo" disabled>Undo</button><button id="btnRedo" disabled>Redo</button>
     </div>
     <div class="tl"><div id="heads"></div><canvas id="lanes"></canvas></div>
-    <div class="row"><button class="sm" id="btnAddLayer">+ Add layer</button><button class="sm" id="btnPaste" disabled>Paste at playhead</button><button class="sm" id="btnTrim">End ride at playhead</button><span class="muted" id="tlHint"></span></div>
+    <div class="row"><button class="go" id="btnAddPat">+ Add pattern</button><button class="sm" id="zoomOut" aria-label="Zoom out">−</button><button class="sm" id="zoomIn" aria-label="Zoom in">+</button><button class="sm" id="zoomFit">Fit</button></div>
+    <p class="muted" id="tlHint"></p>
+    <div class="row"><button class="sm" id="btnAddLayer">+ Add layer</button><button class="sm" id="btnBig">Bigger editor</button><button class="sm" id="btnTrim">End ride at cursor</button></div>
   </div>
   <div class="card" id="selPanel" hidden></div>
-  <div class="card" id="clipPanel" hidden></div>
 
   <div class="card">
     <h2>Notes</h2>
@@ -174,7 +174,7 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
     <p class="muted">Tap the button. You should feel three strong buzzes. If you feel nothing, your phone is blocking it: turn off <b>Silent</b>, <b>Do not disturb</b> and <b>Power saving</b>, then open <b>Settings → Sounds and vibration → Vibration intensity</b> and slide everything up.</p>
     <div class="row"><button id="btnTest">Test vibration</button></div><div id="hapMsg" class="muted" role="status"></div></div>
   <div class="card" id="padCtl"><h2>Game controller</h2><p class="muted" id="gpStatus">None found. Connect one and press any button.</p></div>
-  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste the highlight. Delete: remove the chosen clip.</p></div>
+  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>S: split at the cursor. Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste. Delete: remove the selection. Esc: deselect.</p></div>
 </div></section>
 
 <section id="tab-files" class="view"><div class="grid">
