@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Motion Ride Cue Recorder & 3D Coaster Visualizer</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel2: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #ff6b1a;
+    --accent2: #00d2ff;
+    --danger: #f85149;
+    --ok: #3fb950;
+    --warn: #d29922;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
+  #errBanner { display: none; background: #5a1515; color: #ffd6d6; padding: 10px 14px; font-size: 13px; border-bottom: 1px solid var(--danger); }
+  #strobeOverlay { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 9999; }
+
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: 0.4px; }
+  .brand span.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    background: var(--panel2); color: var(--muted); border: 1px solid var(--border);
+    padding: 7px 13px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  .sensory-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pill {
+    font-size: 11px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--panel2); color: var(--muted); cursor: pointer; user-select: none;
+  }
+  .pill.on { background: rgba(0,210,255,0.16); color: var(--accent2); border-color: var(--accent2); }
+  .pill.warn-on { background: rgba(248,81,73,0.2); color: #ff8e88; border-color: var(--danger); }
+
+  main { flex: 1; padding: 14px; max-width: 1400px; width: 100%; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card h3 { font-size: 14px; color: var(--accent2); text-transform: uppercase; letter-spacing: 0.6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 6px; }
+  label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  input[type="text"], input[type="number"], select, textarea {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 10px; font-size: 13px; width: 100%;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  button:hover { border-color: var(--accent2); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: #6b1d1d; border-color: var(--danger); color: #fff; }
+  button.ok { background: #1a4d28; border-color: var(--ok); color: #fff; }
+  button.small { padding: 5px 9px; font-size: 12px; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+  .stat .val { font-size: 16px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+  .stat .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+
+  .canvas-wrap {
+    position: relative; width: 100%; background: #070a0f; border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden;
+  }
+  #vizCanvas { width: 100%; height: 460px; display: block; touch-action: none; cursor: grab; }
+  #vizCanvas:active { cursor: grabbing; }
+  #timelineCanvas { width: 100%; height: 110px; display: block; cursor: pointer; }
+
+  .hud-top-left {
+    position: absolute; top: 10px; left: 10px; background: rgba(13,17,23,0.78);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px;
+    pointer-events: none; line-height: 1.5; font-variant-numeric: tabular-nums;
+  }
+  .hud-top-right {
+    position: absolute; top: 10px; right: 10px; background: rgba(13,17,23,0.85);
+    border: 1px solid var(--border); border-radius: 8px; padding: 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  #minimapCanvas { width: 170px; height: 105px; display: block; border-radius: 4px; background: #0a0f16; }
+  .mini-label { font-size: 10px; color: var(--muted); letter-spacing: 0.4px; }
+
+  .meter { height: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .meter > div { height: 100%; width: 0%; background: var(--accent); transition: width 0.06s linear; }
+
+  .comment-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .comment-item {
+    background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--accent2);
+    border-radius: 6px; padding: 7px 10px; font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .comment-item.shock { border-left-color: var(--danger); }
+  .comment-item.vib { border-left-color: var(--warn); }
+  .comment-item.audio { border-left-color: var(--ok); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  textarea#ioBox { min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="errBanner"></div>
+<div id="strobeOverlay"></div>
+
+<header>
+  <div class="brand"><span class="dot"></span> TYPHOON Cue Recorder &amp; 3D Coaster</div>
+  <div class="tabs">
+    <button class="tab active" data-tab="visualizer">Visualizer</button>
+    <button class="tab" data-tab="capture">Capture</button>
+    <button class="tab" data-tab="audio">Audio Studio</button>
+    <button class="tab" data-tab="controls">Controls</button>
+    <button class="tab" data-tab="data">Data / Export</button>
+  </div>
+  <div class="sensory-bar">
+    <span class="pill" id="pillHaptics" title="Android Chrome/Edge supported; check One UI vibration settings & file:// vs https://">Haptics: OFF</span>
+    <span class="pill" id="pillWind">Wind FX: OFF</span>
+    <span class="pill" id="pillStrobe">Strobe FX: OFF</span>
+  </div>
+</header>
+
+<main>
+  <!-- VISUALIZER TAB -->
+  <section id="tab-visualizer" class="view active">
+    <div class="card" style="margin-bottom:12px;">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row">
+          <button class="primary" id="btnPlay">Play</button>
+          <button id="btnStop">Stop</button>
+          <button class="ok" id="btnSimQuick">Simulate 30s Ride</button>
+          <button id="btnViewMode">View: 3rd Person</button>
+          <button id="btnPhoneOrbit">Enable Phone Orbit</button>
+          <button id="btnRecenterOrbit">Re-center</button>
+          <button id="btnInvertOrbit">Invert Orbit: OFF</button>
+        </div>
+        <div class="row">
+          <button class="small" data-cam="iso">Iso</button>
+          <button class="small" data-cam="front">Front</button>
+          <button class="small" data-cam="side">Side</button>
+          <button class="small" data-cam="top">Top</button>
+          <button class="small" id="btnResetView">Reset</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="vizCanvas" width="1100" height="460"></canvas>
+        <div class="hud-top-left" id="hudText">
+          t = 0.00s / 0.00s | View: 3rd Person<br>
+          Pitch: 0.0° | Roll: 0.0° | Vib: 0% | Shock: 0.00g
+        </div>
+        <div class="hud-top-right">
+          <canvas id="minimapCanvas" width="170" height="105"></canvas>
+          <div class="mini-label">COASTER RAIL &amp; ROUGH ZONES</div>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="timelineCanvas" width="1100" height="110"></canvas>
+      </div>
+
+      <div class="row">
+        <input type="text" id="vizCommentInput" placeholder="Add timestamped comment at current playhead (e.g. Big drop, rough rail shake, wind hit)..." style="flex:1; min-width:220px;" />
+        <button class="primary" id="btnAddVizComment">Log Comment</button>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-bottom:12px;">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3>Haptics Threshold &amp; Tolerance</h3>
+          <button class="small" id="resetHaptics">Reset to Defaults</button>
+        </div>
+        <label>Trigger Source:
+          <select id="hapSource" style="width:150px;">
+            <option value="combined">Shock or High Vib</option>
+            <option value="shock">Shock (g) Only</option>
+            <option value="vib">Vibration Only</option>
+          </select>
+        </label>
+        <label>Threshold (0–1 norm / g): <span id="hapThreshVal">0.45</span></label>
+        <input type="range" id="hapThresh" min="0.05" max="2.5" step="0.05" value="0.45" />
+        <label>Tolerance / Hysteresis Band: <span id="hapTolVal">0.12</span></label>
+        <input type="range" id="hapTol" min="0" max="0.6" step="0.02" value="0.12" />
+        <label>Cooldown / Hold (ms): <span id="hapCoolVal">160</span></label>
+        <input type="range" id="hapCool" min="60" max="600" step="20" value="160" />
+        <div class="meter"><div id="hapMeter"></div></div>
+        <div class="muted mono" id="hapDiag">vibrate() calls: 0 | last: idle</div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3>Wind FX Threshold &amp; Tolerance</h3>
+          <button class="small" id="resetWind">Reset to Defaults</button>
+        </div>
+        <label>Activation Threshold (Vib): <span id="windThreshVal">0.22</span></label>
+        <input type="range" id="windThresh" min="0" max="0.9" step="0.02" value="0.22" />
+        <label>Drop-Off Tolerance (Hysteresis): <span id="windTolVal">0.08</span></label>
+        <input type="range" id="windTol" min="0" max="0.4" step="0.02" value="0.08" />
+        <label>Max Gain: <span id="windGainVal">0.35</span></label>
+        <input type="range" id="windGainSlider" min="0.05" max="0.8" step="0.05" value="0.35" />
+        <div class="meter"><div id="windMeter" style="background:var(--accent2);"></div></div>
+        <div class="muted mono" id="windDiag">state: gated off (auto-mutes on pause/stop)</div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3>Strobe FX Threshold &amp; Tolerance</h3>
+          <button class="small" id="resetStrobe">Reset to Defaults</button>
+        </div>
+        <label>Shock Threshold (g): <span id="strobeThreshVal">1.40</span></label>
+        <input type="range" id="strobeThresh" min="0.3" max="3.0" step="0.1" value="1.4" />
+        <label>Pulse Hold Tolerance (ms): <span id="strobeHoldVal">140</span></label>
+        <input type="range" id="strobeHold" min="50" max="400" step="10" value="140" />
+        <label>Peak Opacity (Safe Cap 0.55): <span id="strobeOpVal">0.38</span></label>
+        <input type="range" id="strobeOp" min="0.08" max="0.55" step="0.02" value="0.38" />
+        <div class="meter"><div id="strobeMeter" style="background:var(--danger);"></div></div>
+        <div class="muted mono" id="strobeDiag">state: idle</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Timeline Notes &amp; Auto-Tags</h3>
+      <div class="comment-list" id="commentList">
+        <div class="muted">No comments yet. Click "Simulate 30s Ride" or add your own notes above.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CAPTURE TAB -->
+  <section id="tab-capture" class="view">
+    <div class="grid">
+      <div class="card">
+        <h3>Phone IMU Sensor Capture</h3>
+        <p class="muted">Uses DeviceMotionEvent &amp; DeviceOrientationEvent. Requires HTTPS (or localhost) on mobile browsers. Mount the phone rigidly to the seat frame.</p>
+        <div class="row">
+          <button class="primary" id="btnStartRec">Start Sensor Recording</button>
+          <button class="danger" id="btnStopRec">Stop Recording</button>
+          <button class="ok" id="btnSim">Simulate 30s Ride</button>
+        </div>
+        <div class="stat-grid">
+          <div class="stat"><div class="val" id="stSamples">0</div><div class="lbl">Samples</div></div>
+          <div class="stat"><div class="val" id="stTime">0.0s</div><div class="lbl">Duration</div></div>
+          <div class="stat"><div class="val" id="stShock">0.00g</div><div class="lbl">Peak Shock</div></div>
+          <div class="stat"><div class="val" id="stVib">0%</div><div class="lbl">Vib Int.</div></div>
+        </div>
+        <div class="row">
+          <label style="flex:1;">Shock Threshold (g):</label>
+          <input type="number" id="shockThresh" value="1.6" step="0.1" style="width:90px;" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Session Metadata &amp; Live Comment</h3>
+        <label>Ride / Film Name</label>
+        <input type="text" id="metaName" value="Typhoon Canyon Coaster Run" />
+        <label>Notes</label>
+        <input type="text" id="metaNotes" placeholder="Seat location, cabinet edition, etc." />
+        <label>Live Comment (stamped during recording)</label>
+        <div class="row">
+          <input type="text" id="liveCommentInput" placeholder="Drop / stall / rough edge..." style="flex:1;" />
+          <button id="btnAddLiveComment">Stamp</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AUDIO STUDIO TAB -->
+  <section id="tab-audio" class="view">
+    <div class="grid">
+      <div class="card">
+        <h3>MP3 Baseline / Overlay</h3>
+        <p class="muted">Upload an MP3/WAV to analyze loudness &amp; bass energy. Overlay it onto an existing recording or build a brand-new blank ride from the audio.</p>
+        <input type="file" id="audioFile" accept="audio/*" />
+        <div class="row">
+          <label style="flex:1;">Start Offset (sec):</label>
+          <input type="number" id="audioOffset" value="0" min="0" step="0.5" style="width:90px;" />
+        </div>
+        <div class="row">
+          <label style="flex:1;">Overlay Blend (<span id="blendVal">50</span>%):</label>
+          <input type="range" id="audioBlend" min="0" max="100" value="50" />
+        </div>
+        <div class="row">
+          <button class="primary" id="btnAudioBlank">Start Blank From Audio</button>
+          <button class="ok" id="btnAudioOverlay">Overlay On Current Ride</button>
+          <button id="btnAudioTagPeaks">Auto-Tag Audio Peaks</button>
+        </div>
+        <div class="muted" id="audioStatus">No audio file loaded.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTROLS TAB -->
+  <section id="tab-controls" class="view">
+    <div class="grid">
+      <div class="card">
+        <h3>Keyboard &amp; Mouse</h3>
+        <p class="muted">
+          • <b>Drag canvas</b>: Orbit camera (3rd person) or look around (1st person)<br>
+          • <b>Scroll wheel</b>: Zoom in/out<br>
+          • <b>W / S or Up / Down</b>: Pitch / Tilt<br>
+          • <b>A / D or Left / Right</b>: Roll / Pan<br>
+          • <b>Space</b>: Play / Pause
+        </p>
+      </div>
+      <div class="card">
+        <h3>Bluetooth / USB Gamepad</h3>
+        <p class="muted" id="gpStatus">No gamepad detected. Connect a controller and press any button.</p>
+        <label>Deadzone: <span id="dzVal">0.12</span></label>
+        <input type="range" id="gpDeadzone" min="0" max="0.4" step="0.02" value="0.12" />
+        <label>Sensitivity: <span id="sensVal">1.0</span>x</label>
+        <input type="range" id="gpSens" min="0.2" max="2.5" step="0.1" value="1.0" />
+      </div>
+      <div class="card">
+        <h3>Galaxy S23 / Android Haptics Check</h3>
+        <p class="muted">
+          If <code>vibrate()</code> returns <code>false</code> or doesn't buzz on S23: check <b>Settings → Sounds and vibration → Vibration intensity</b>, disable Power Saving, and serve over <code>https://</code> or <code>localhost</code> rather than an embedded viewer.
+        </p>
+        <div class="row">
+          <button id="btnTestHaptic">Test Haptic Pulse</button>
+          <button class="small" id="btnResetAllSensory">Reset All Sensory Defaults</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DATA / EXPORT TAB -->
+  <section id="tab-data" class="view">
+    <div class="card">
+      <h3>JSON / CSV Export &amp; Import</h3>
+      <div class="row">
+        <button class="primary" id="btnExportJSON">Export JSON</button>
+        <button id="btnExportCSV">Export CSV</button>
+        <button class="ok" id="btnDownloadJSON">Download .json</button>
+        <button id="btnImportJSON">Load JSON From Box</button>
+      </div>
+      <textarea id="ioBox" placeholder="Exported JSON or CSV appears here..."></textarea>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  const errBanner = document.getElementById("errBanner");
+  function showError(msg) {
+    errBanner.style.display = "block";
+    errBanner.textContent = "Error: " + msg;
+  }
+  window.addEventListener("error", e => showError(e.message || "Unknown error"));
+
+  // Defaults for sensory thresholds & tolerances
+  const DEFAULTS = {
+    haptics: { source: "combined", thresh: 0.45, tol: 0.12, cool: 160 },
+    wind:    { thresh: 0.22, tol: 0.08, gain: 0.35 },
+    strobe:  { thresh: 1.40, hold: 140, opacity: 0.38 }
+  };
+  let cfg = {
+    haptics: { ...DEFAULTS.haptics },
+    wind:    { ...DEFAULTS.wind },
+    strobe:  { ...DEFAULTS.strobe }
+  };
+
+  // State
+  let session = { name: "Typhoon Canyon Coaster Run", notes: "", duration: 0, samples: [], comments: [] };
+  let railPoints = [];
+  let isPlaying = false;
+  let playhead = 0;
+  let lastFrameTime = performance.now();
+  let viewMode = "3rd";
+
+  // Camera & Phone Orbit
+  let cam = { yaw: 0.6, pitch: 0.35, dist: 9.5 };
+  let dragging = false, lastX = 0, lastY = 0;
+  let phoneOrbitOn = false, phoneOrbitInvert = false, baseOri = null;
+  let prevAlpha = null, accumYawDeg = 0;
+
+  // Sensory state
+  let hapticsOn = false, windOn = false, strobeOn = false;
+  let hapLatched = false, lastHapTime = 0, hapCalls = 0, lastHapStatus = "idle";
+  let windLatched = false;
+  let strobeUntil = 0, lastStrobeTime = 0;
+  let audioCtx = null, windGain = null, windFilter = null;
+  let audioBuffer = null, audioSource = null, audioEnergy = [];
+
+  // Gamepad
+  let gpDeadzone = 0.12, gpSens = 1.0;
+
+  // DOM
+  const vizCanvas = document.getElementById("vizCanvas");
+  const ctx = vizCanvas.getContext("2d");
+  const miniCanvas = document.getElementById("minimapCanvas");
+  const mctx = miniCanvas.getContext("2d");
+  const tlCanvas = document.getElementById("timelineCanvas");
+  const tctx = tlCanvas.getContext("2d");
+  const strobeEl = document.getElementById("strobeOverlay");
+
+  function shortestAngleDeg(a, b) {
+    return ((a - b + 540) % 360) - 180;
+  }
+
+  // Bind sensory controls
+  function syncSensoryUI() {
+    document.getElementById("hapSource").value = cfg.haptics.source;
+    document.getElementById("hapThresh").value = cfg.haptics.thresh;
+    document.getElementById("hapTol").value = cfg.haptics.tol;
+    document.getElementById("hapCool").value = cfg.haptics.cool;
+    document.getElementById("hapThreshVal").textContent = cfg.haptics.thresh.toFixed(2);
+    document.getElementById("hapTolVal").textContent = cfg.haptics.tol.toFixed(2);
+    document.getElementById("hapCoolVal").textContent = cfg.haptics.cool;
+
+    document.getElementById("windThresh").value = cfg.wind.thresh;
+    document.getElementById("windTol").value = cfg.wind.tol;
+    document.getElementById("windGainSlider").value = cfg.wind.gain;
+    document.getElementById("windThreshVal").textContent = cfg.wind.thresh.toFixed(2);
+    document.getElementById("windTolVal").textContent = cfg.wind.tol.toFixed(2);
+    document.getElementById("windGainVal").textContent = cfg.wind.gain.toFixed(2);
+
+    document.getElementById("strobeThresh").value = cfg.strobe.thresh;
+    document.getElementById("strobeHold").value = cfg.strobe.hold;
+    document.getElementById("strobeOp").value = cfg.strobe.opacity;
+    document.getElementById("strobeThreshVal").textContent = cfg.strobe.thresh.toFixed(2);
+    document.getElementById("strobeHoldVal").textContent = cfg.strobe.hold;
+    document.getElementById("strobeOpVal").textContent = cfg.strobe.opacity.toFixed(2);
+  }
+
+  document.getElementById("hapSource").addEventListener("change", e => cfg.haptics.source = e.target.value);
+  document.getElementById("hapThresh").addEventListener("input", e => { cfg.haptics.thresh = parseFloat(e.target.value); syncSensoryUI(); });
+  document.getElementById("hapTol").addEventListener("input", e => { cfg.haptics.tol = parseFloat(e.target.value); syncSensoryUI(); });
+  document.getElementById("hapCool").addEventListener("input", e => { cfg.haptics.cool = parseInt(e.target.value, 10); syncSensoryUI(); });
+
+  document.getElementById("windThresh").addEventListener("input", e => { cfg.wind.thresh = parseFloat(e.target.value); syncSensoryUI(); });
+  document.getElementById("windTol").addEventListener("input", e => { cfg.wind.tol = parseFloat(e.target.value); syncSensoryUI(); });
+  document.getElementById("windGainSlider").addEventListener("input", e => { cfg.wind.gain = parseFloat(e.target.value); syncSensoryUI(); });
+
+  document.getElementById("strobeThresh").addEventListener("input", e => { cfg.strobe.thresh = parseFloat(e.target.value); syncSensoryUI(); });
+  document.getElementById("strobeHold").addEventListener("input", e => { cfg.strobe.hold = parseInt(e.target.value, 10); syncSensoryUI(); });
+  document.getElementById("strobeOp").addEventListener("input", e => { cfg.strobe.opacity = parseFloat(e.target.value); syncSensoryUI(); });
+
+  document.getElementById("resetHaptics").addEventListener("click", () => { cfg.haptics = { ...DEFAULTS.haptics }; hapLatched = false; syncSensoryUI(); });
+  document.getElementById("resetWind").addEventListener("click", () => { cfg.wind = { ...DEFAULTS.wind }; windLatched = false; syncSensoryUI(); });
+  document.getElementById("resetStrobe").addEventListener("click", () => { cfg.strobe = { ...DEFAULTS.strobe }; strobeUntil = 0; syncSensoryUI(); });
+  document.getElementById("btnResetAllSensory").addEventListener("click", () => {
+    cfg = { haptics: { ...DEFAULTS.haptics }, wind: { ...DEFAULTS.wind }, strobe: { ...DEFAULTS.strobe } };
+    hapLatched = windLatched = false; strobeUntil = 0; syncSensoryUI();
+  });
+
+  // Tabs
+  document.querySelectorAll(".tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  // Audio / Wind
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  }
+  function setupWind() {
+    ensureAudio();
+    if (!audioCtx || windGain) return;
+    const len = audioCtx.sampleRate * 2;
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buf; noise.loop = true;
+    windFilter = audioCtx.createBiquadFilter();
+    windFilter.type = "bandpass";
+    windFilter.frequency.value = 320;
+    windFilter.Q.value = 1.2;
+    windGain = audioCtx.createGain();
+    windGain.gain.value = 0;
+    noise.connect(windFilter).connect(windGain).connect(audioCtx.destination);
+    noise.start();
+  }
+  function muteWind() {
+    windLatched = false;
+    if (windGain && audioCtx) windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.04);
+    document.getElementById("windMeter").style.width = "0%";
+    document.getElementById("windDiag").textContent = "state: muted (stopped/gated)";
+  }
+
+  function fireVibrate(ms, now) {
+    hapCalls++;
+    if (typeof navigator.vibrate === "function") {
+      try {
+        const ok = navigator.vibrate(ms);
+        lastHapStatus = ok ? `ok (${ms}ms)` : `blocked/false (${ms}ms)`;
+      } catch (err) {
+        lastHapStatus = "err: " + err.message;
+      }
+    } else {
+      lastHapStatus = "unsupported API";
+    }
+    lastHapTime = now;
+    document.getElementById("hapDiag").textContent = `vibrate() calls: ${hapCalls} | last: ${lastHapStatus}`;
+  }
+
+  document.getElementById("pillHaptics").addEventListener("click", function() {
+    hapticsOn = !hapticsOn;
+    this.classList.toggle("on", hapticsOn);
+    this.textContent = "Haptics: " + (hapticsOn ? "ON" : "OFF");
+    if (hapticsOn) fireVibrate(60, performance.now());
+    else if (navigator.vibrate) { try { navigator.vibrate(0); } catch (_) {} }
+  });
+  document.getElementById("pillWind").addEventListener("click", function() {
+    windOn = !windOn;
+    if (windOn) setupWind(); else muteWind();
+    this.classList.toggle("on", windOn);
+    this.textContent = "Wind FX: " + (windOn ? "ON" : "OFF");
+  });
+  document.getElementById("pillStrobe").addEventListener("click", function() {
+    if (!strobeOn) {
+      const ok = confirm("Enable Strobe FX? Flashes are capped and kept mild, but avoid if photosensitive.");
+      if (!ok) return;
+    }
+    strobeOn = !strobeOn;
+    this.classList.toggle("warn-on", strobeOn);
+    this.textContent = "Strobe FX: " + (strobeOn ? "ON" : "OFF");
+    if (!strobeOn) { strobeUntil = 0; strobeEl.style.opacity = "0"; }
+  });
+  document.getElementById("btnTestHaptic").addEventListener("click", () => {
+    fireVibrate([70, 50, 120], performance.now());
+    alert("Haptic check: " + lastHapStatus);
+  });
+
+  // Comments
+  function addComment(t, text, type = "note") {
+    if (!text.trim()) return;
+    session.comments.push({ t: Number(t.toFixed(2)), text: text.trim(), type });
+    session.comments.sort((a, b) => a.t - b.t);
+    renderComments();
+  }
+  function renderComments() {
+    const box = document.getElementById("commentList");
+    if (!session.comments.length) {
+      box.innerHTML = '<div class="muted">No comments yet.</div>';
+      return;
+    }
+    box.innerHTML = "";
+    session.comments.forEach(c => {
+      const div = document.createElement("div");
+      div.className = "comment-item " + c.type;
+      div.innerHTML = `<span><b>[${c.t.toFixed(2)}s]</b> ${c.text.replace(/</g,"&lt;")}</span><button class="small">Jump</button>`;
+      div.querySelector("button").addEventListener("click", () => { playhead = c.t; });
+      box.appendChild(div);
+    });
+  }
+  document.getElementById("btnAddVizComment").addEventListener("click", () => {
+    const inp = document.getElementById("vizCommentInput");
+    addComment(playhead, inp.value, "note"); inp.value = "";
+  });
+  document.getElementById("btnAddLiveComment").addEventListener("click", () => {
+    const inp = document.getElementById("liveCommentInput");
+    addComment(recElapsed, inp.value, "note"); inp.value = "";
+  });
+
+  // Rail builder
+  function buildRail() {
+    railPoints = [];
+    const s = session.samples;
+    if (!s.length) return;
+    let x = 0, y = 0, z = 0, heading = 0;
+    const step = 0.55;
+    for (let i = 0; i < s.length; i++) {
+      const smp = s[i];
+      heading += (smp.roll || 0) * 0.0022 + (smp.yaw || 0) * 0.0012;
+      const slope = -(smp.pitch || 0) * 0.012;
+      const speedMul = smp.vib < 0.12 && Math.abs(smp.pitch) < 4 ? 0.55 : 1.0 + smp.vib * 0.6;
+      const ds = step * speedMul;
+      x += Math.sin(heading) * ds;
+      z += Math.cos(heading) * ds;
+      y += slope * ds;
+      if (y < -12) y = -12 + (y + 12) * 0.2;
+      if (y > 14) y = 14 + (y - 14) * 0.2;
+      railPoints.push({ x, y, z, heading, pitch: smp.pitch, roll: smp.roll, vib: smp.vib, shock: smp.shock, t: smp.t });
+    }
+  }
+
+  // Simulator
+  function simulateRide() {
+    session.samples = []; session.comments = []; session.duration = 30;
+    session.name = "Simulated Typhoon Coaster (30s)";
+    const hz = 20, total = 30 * hz;
+    for (let i = 0; i <= total; i++) {
+      const t = i / hz;
+      let pitch = 0, roll = 0, yaw = 0, shock = 0, vib = 0.15;
+      if (t < 5) { pitch = 18 * Math.min(1, t / 3); vib = 0.2 + 0.05 * Math.sin(t * 25); }
+      else if (t < 7.2) { pitch = 2 * Math.cos(t * 2); vib = 0.04; }
+      else if (t < 11.5) {
+        pitch = -32 * Math.sin(((t - 7.2) / 4.3) * Math.PI);
+        roll = 18 * Math.sin((t - 7.2) * 2.1);
+        vib = 0.65 + 0.3 * Math.abs(Math.sin(t * 32));
+        if (Math.abs(t - 9.2) < 0.12) shock = 2.4;
+      } else if (t < 18) {
+        pitch = 10 * Math.sin(t * 1.4); roll = 28 * Math.sin((t - 11.5) * 1.3);
+        vib = 0.35 + 0.25 * Math.abs(Math.sin(t * 18));
+      } else if (t < 24) {
+        pitch = -18 * Math.sin((t - 18) * 1.1); roll = -22 * Math.cos((t - 18) * 1.8);
+        vib = 0.85;
+        if (Math.abs(t - 20.4) < 0.12) shock = 2.8;
+        if (Math.abs(t - 22.1) < 0.12) shock = 2.1;
+      } else {
+        const fade = Math.max(0, 1 - (t - 24) / 6);
+        pitch = -6 * fade; roll = 5 * fade * Math.sin(t * 3); vib = 0.25 * fade;
+      }
+      session.samples.push({ t, pitch, roll, yaw, shock, vib: Math.min(1, Math.max(0, vib)) });
+    }
+    addComment(1.0, "Lift hill climb — steady rumble", "vib");
+    addComment(5.4, "Crest stall — momentary weightlessness", "note");
+    addComment(9.2, "Primary dive impact — strong shock", "shock");
+    addComment(14.0, "Banked canyon sweep", "note");
+    addComment(20.4, "Rough rail edge burst — high vibration", "shock");
+    playhead = 0; buildRail(); updateStats();
+  }
+  document.getElementById("btnSim").addEventListener("click", simulateRide);
+  document.getElementById("btnSimQuick").addEventListener("click", () => { simulateRide(); isPlaying = true; updatePlayBtn(); });
+
+  // Sensor Capture & Phone Orbit (unwrapped frame-to-frame alpha accumulation)
+  let recording = false, recStart = 0, recElapsed = 0, lastOri = { beta: 0, gamma: 0, alpha: 0 };
+  window.addEventListener("deviceorientation", e => {
+    lastOri = { beta: e.beta || 0, gamma: e.gamma || 0, alpha: e.alpha || 0 };
+    if (!phoneOrbitOn) return;
+    if (!baseOri) {
+      baseOri = { ...lastOri };
+      prevAlpha = lastOri.alpha;
+      accumYawDeg = 0;
+    }
+    const stepAlpha = shortestAngleDeg(lastOri.alpha, prevAlpha);
+    prevAlpha = lastOri.alpha;
+    accumYawDeg += stepAlpha;
+
+    const dBeta = (lastOri.beta - baseOri.beta) * Math.PI / 180;
+    const sign  = phoneOrbitInvert ? 1 : -1;
+    cam.yaw = 0.6 + sign * (accumYawDeg * Math.PI / 180) * 0.9;
+    cam.pitch = Math.max(-1.2, Math.min(1.2, 0.35 + dBeta * 0.6));
+  });
+  window.addEventListener("devicemotion", e => {
+    if (!recording) return;
+    const acc = e.acceleration || e.accelerationIncludingGravity || { x: 0, y: 0, z: 0 };
+    const mag = Math.sqrt((acc.x || 0) ** 2 + (acc.y || 0) ** 2 + (acc.z || 0) ** 2) / 9.81;
+    const t = (performance.now() - recStart) / 1000;
+    recElapsed = t;
+    const thresh = parseFloat(document.getElementById("shockThresh").value) || 1.6;
+    const shock = mag > thresh ? mag : 0;
+    const vib = Math.min(1, Math.max(0, (mag - 0.1) * 0.7));
+    session.samples.push({ t, pitch: lastOri.beta * 0.5, roll: lastOri.gamma * 0.5, yaw: 0, shock, vib });
+    session.duration = t;
+    if (shock > 0 && (!session.comments.length || t - session.comments[session.comments.length - 1].t > 1.2)) {
+      addComment(t, `Auto shock (${shock.toFixed(2)}g)`, "shock");
+    }
+    updateStats();
+  });
+
+  async function requestMotionPerm() {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      try { await DeviceOrientationEvent.requestPermission(); } catch (_) {}
+    }
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      try { await DeviceMotionEvent.requestPermission(); } catch (_) {}
+    }
+  }
+  document.getElementById("btnStartRec").addEventListener("click", async () => {
+    await requestMotionPerm();
+    session.samples = []; session.comments = []; session.duration = 0;
+    recStart = performance.now(); recording = true; renderComments();
+  });
+  document.getElementById("btnStopRec").addEventListener("click", () => { recording = false; buildRail(); updateStats(); });
+  document.getElementById("btnPhoneOrbit").addEventListener("click", async function() {
+    if (!phoneOrbitOn) {
+      await requestMotionPerm();
+      baseOri = null; prevAlpha = null; accumYawDeg = 0;
+      phoneOrbitOn = true; this.textContent = "Phone Orbit: ON"; this.classList.add("ok");
+    } else {
+      phoneOrbitOn = false; this.textContent = "Enable Phone Orbit"; this.classList.remove("ok");
+    }
+  });
+  document.getElementById("btnRecenterOrbit").addEventListener("click", () => {
+    baseOri = null; prevAlpha = null; accumYawDeg = 0;
+  });
+  document.getElementById("btnInvertOrbit").addEventListener("click", function() {
+    phoneOrbitInvert = !phoneOrbitInvert;
+    this.textContent = "Invert Orbit: " + (phoneOrbitInvert ? "ON" : "OFF");
+    this.classList.toggle("on", phoneOrbitInvert);
+  });
+
+  function updateStats() {
+    document.getElementById("stSamples").textContent = session.samples.length;
+    document.getElementById("stTime").textContent = session.duration.toFixed(1) + "s";
+    let peak = 0, maxV = 0;
+    session.samples.forEach(s => { if (s.shock > peak) peak = s.shock; if (s.vib > maxV) maxV = s.vib; });
+    document.getElementById("stShock").textContent = peak.toFixed(2) + "g";
+    document.getElementById("stVib").textContent = Math.round(maxV * 100) + "%";
+  }
+
+  // Audio Studio
+  document.getElementById("audioBlend").addEventListener("input", e => { document.getElementById("blendVal").textContent = e.target.value; });
+  document.getElementById("audioFile").addEventListener("change", async e => {
+    const file = e.target.files[0]; if (!file) return;
+    ensureAudio();
+    try {
+      const arr = await file.arrayBuffer();
+      audioBuffer = await audioCtx.decodeAudioData(arr);
+      const raw = audioBuffer.getChannelData(0);
+      const step = Math.floor(audioBuffer.sampleRate / 20);
+      audioEnergy = [];
+      for (let i = 0; i < raw.length; i += step) {
+        let sum = 0, end = Math.min(raw.length, i + step);
+        for (let j = i; j < end; j++) sum += raw[j] * raw[j];
+        audioEnergy.push(Math.min(1, Math.sqrt(sum / Math.max(1, end - i)) * 2.8));
+      }
+      document.getElementById("audioStatus").textContent = `Loaded: ${file.name} (${audioBuffer.duration.toFixed(1)}s)`;
+    } catch (_) { document.getElementById("audioStatus").textContent = "Failed to decode audio."; }
+  });
+  document.getElementById("btnAudioBlank").addEventListener("click", () => {
+    if (!audioEnergy.length) return alert("Upload an audio file first.");
+    const startIdx = Math.floor((parseFloat(document.getElementById("audioOffset").value) || 0) * 20);
+    session.samples = [];
+    for (let i = startIdx; i < audioEnergy.length; i++) {
+      const t = (i - startIdx) / 20, e = audioEnergy[i];
+      session.samples.push({ t, pitch: (e - 0.35) * 40, roll: Math.sin(t * 1.7) * e * 30, yaw: 0, shock: e > 0.85 ? e * 2.5 : 0, vib: e });
+    }
+    session.duration = session.samples.length / 20; playhead = 0; buildRail(); updateStats();
+  });
+  document.getElementById("btnAudioOverlay").addEventListener("click", () => {
+    if (!audioEnergy.length || !session.samples.length) return alert("Need audio + ride.");
+    const blend = (parseFloat(document.getElementById("audioBlend").value) || 50) / 100;
+    session.samples.forEach((s, i) => { const e = audioEnergy[i] || 0; s.vib = Math.min(1, s.vib * (1 - blend) + e * blend); s.pitch += (e - 0.3) * 18 * blend; });
+    buildRail(); updateStats();
+  });
+  document.getElementById("btnAudioTagPeaks").addEventListener("click", () => {
+    if (!audioEnergy.length) return alert("Upload an audio file first.");
+    let lastT = -2;
+    audioEnergy.forEach((e, i) => { const t = i / 20; if (e > 0.82 && t - lastT > 2.5) { addComment(t, "Audio peak hit", "audio"); lastT = t; } });
+  });
+
+  // Playback
+  function updatePlayBtn() { document.getElementById("btnPlay").textContent = isPlaying ? "Pause" : "Play"; }
+  function stopAudioPlayback() { if (audioSource) { try { audioSource.stop(); } catch (_) {} audioSource = null; } }
+  function startAudioPlayback() {
+    if (!audioBuffer) return;
+    ensureAudio(); stopAudioPlayback();
+    const offset = (parseFloat(document.getElementById("audioOffset").value) || 0) + playhead;
+    if (offset >= audioBuffer.duration) return;
+    audioSource = audioCtx.createBufferSource(); audioSource.buffer = audioBuffer; audioSource.connect(audioCtx.destination); audioSource.start(0, offset);
+  }
+  document.getElementById("btnPlay").addEventListener("click", () => {
+    isPlaying = !isPlaying; updatePlayBtn();
+    if (isPlaying) startAudioPlayback(); else { stopAudioPlayback(); muteWind(); }
+  });
+  document.getElementById("btnStop").addEventListener("click", () => {
+    isPlaying = false; playhead = 0; stopAudioPlayback(); muteWind(); strobeUntil = 0; strobeEl.style.opacity = "0"; updatePlayBtn();
+  });
+  document.getElementById("btnViewMode").addEventListener("click", function() {
+    viewMode = viewMode === "3rd" ? "1st" : "3rd";
+    this.textContent = "View: " + (viewMode === "3rd" ? "3rd Person" : "1st Person");
+  });
+
+  // Camera & Timeline
+  document.querySelectorAll("[data-cam]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.cam;
+      if (p === "iso") { cam.yaw = 0.6; cam.pitch = 0.35; cam.dist = 9.5; }
+      if (p === "front") { cam.yaw = 0; cam.pitch = 0.1; cam.dist = 9; }
+      if (p === "side") { cam.yaw = Math.PI / 2; cam.pitch = 0.1; cam.dist = 9.5; }
+      if (p === "top") { cam.yaw = 0; cam.pitch = 1.25; cam.dist = 12; }
+    });
+  });
+  document.getElementById("btnResetView").addEventListener("click", () => { cam = { yaw: 0.6, pitch: 0.35, dist: 9.5 }; });
+  vizCanvas.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; vizCanvas.setPointerCapture(e.pointerId); });
+  vizCanvas.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    cam.yaw -= (e.clientX - lastX) * 0.008;
+    cam.pitch = Math.max(-1.2, Math.min(1.3, cam.pitch + (e.clientY - lastY) * 0.008));
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  vizCanvas.addEventListener("pointerup", () => { dragging = false; });
+  vizCanvas.addEventListener("wheel", e => { e.preventDefault(); cam.dist = Math.max(4, Math.min(20, cam.dist + e.deltaY * 0.01)); }, { passive: false });
+  tlCanvas.addEventListener("click", e => {
+    if (!session.duration) return;
+    const rect = tlCanvas.getBoundingClientRect();
+    playhead = ((e.clientX - rect.left) / rect.width) * session.duration;
+    if (isPlaying) startAudioPlayback();
+  });
+  window.addEventListener("keydown", e => {
+    if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA") return;
+    if (e.code === "Space") { e.preventDefault(); document.getElementById("btnPlay").click(); }
+    if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") cam.yaw -= 0.08;
+    if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") cam.yaw += 0.08;
+    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") cam.pitch = Math.min(1.3, cam.pitch + 0.08);
+    if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") cam.pitch = Math.max(-1.2, cam.pitch - 0.08);
+  });
+
+  // Gamepad
+  document.getElementById("gpDeadzone").addEventListener("input", e => { gpDeadzone = parseFloat(e.target.value); document.getElementById("dzVal").textContent = gpDeadzone.toFixed(2); });
+  document.getElementById("gpSens").addEventListener("input", e => { gpSens = parseFloat(e.target.value); document.getElementById("sensVal").textContent = gpSens.toFixed(1); });
+  function pollGamepad() {
+    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = gps && Array.from(gps).find(g => g);
+    if (!gp) return;
+    document.getElementById("gpStatus").textContent = "Connected: " + gp.id;
+    const ax = Math.abs(gp.axes[0]) > gpDeadzone ? gp.axes[0] : 0;
+    const ay = Math.abs(gp.axes[1]) > gpDeadzone ? gp.axes[1] : 0;
+    cam.yaw -= ax * 0.04 * gpSens;
+    cam.pitch = Math.max(-1.2, Math.min(1.3, cam.pitch + ay * 0.03 * gpSens));
+  }
+
+  // Export/Import
+  document.getElementById("btnExportJSON").addEventListener("click", () => { document.getElementById("ioBox").value = JSON.stringify(session, null, 2); });
+  document.getElementById("btnExportCSV").addEventListener("click", () => {
+    const lines = ["t,pitch,roll,yaw,shock,vib"];
+    session.samples.forEach(s => lines.push(`${s.t.toFixed(3)},${s.pitch.toFixed(2)},${s.roll.toFixed(2)},${s.yaw.toFixed(2)},${s.shock.toFixed(2)},${s.vib.toFixed(3)}`));
+    document.getElementById("ioBox").value = lines.join("\n");
+  });
+  document.getElementById("btnDownloadJSON").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(session, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "typhoon_ride.json"; a.click();
+  });
+  document.getElementById("btnImportJSON").addEventListener("click", () => {
+    try {
+      const obj = JSON.parse(document.getElementById("ioBox").value);
+      if (!obj.samples) throw new Error("Missing samples array");
+      session = obj; playhead = 0; buildRail(); renderComments(); updateStats();
+    } catch (err) { alert("Invalid JSON: " + err.message); }
+  });
+
+  // 3D projection
+  function rot3(p, rx, ry) {
+    let x = p.x * Math.cos(ry) - p.z * Math.sin(ry), z = p.x * Math.sin(ry) + p.z * Math.cos(ry);
+    let y = p.y * Math.cos(rx) - z * Math.sin(rx); z = p.y * Math.sin(rx) + z * Math.cos(rx);
+    return { x, y, z };
+  }
+  function proj(p, w, h, fov, camDist) {
+    const z = p.z + camDist; if (z <= 0.25) return null;
+    const scale = fov / z;
+    return { x: w / 2 + p.x * scale, y: h / 2 - p.y * scale };
+  }
+
+  function drawViz(smp, idx) {
+    const w = vizCanvas.width, h = vizCanvas.height;
+    const shake = smp.vib * (smp.shock > 0 ? 10 : 4);
+    ctx.save();
+    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#0b1626"); grad.addColorStop(0.55, "#080c12"); grad.addColorStop(1, "#05070a");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+
+    const cur = railPoints[idx] || { x: 0, y: 0, z: 0, heading: 0, vib: 0 };
+    const lookCount = Math.min(railPoints.length - idx, 140);
+    const drawPoint = (rp, offsetX = 0, offsetY = 0) => {
+      let local = { x: rp.x - cur.x + offsetX, y: rp.y - cur.y + offsetY, z: rp.z - cur.z };
+      if (viewMode === "1st") {
+        local = rot3(local, (smp.pitch * Math.PI / 180) * 0.4 + (cam.pitch - 0.35) * 0.6, -cur.heading + (cam.yaw - 0.6) * 0.6);
+        return proj(local, w, h, 620, 0.2);
+      }
+      local = rot3(local, cam.pitch, cam.yaw - cur.heading);
+      return proj(local, w, h, 560, cam.dist);
+    };
+
+    for (const railSide of [-0.55, 0.55]) {
+      ctx.beginPath(); let started = false;
+      for (let i = 0; i < lookCount; i++) {
+        const rp = railPoints[idx + i];
+        const jag = rp.vib > 0.35 ? Math.sin((idx + i) * 3.7) * rp.vib * 0.22 : 0;
+        const p2 = drawPoint(rp, Math.cos(rp.heading) * (railSide + jag), -0.35 + jag * 0.4);
+        if (!p2) { started = false; continue; }
+        if (!started) { ctx.moveTo(p2.x, p2.y); started = true; } else ctx.lineTo(p2.x, p2.y);
+      }
+      ctx.strokeStyle = smp.vib > 0.5 ? "#ff6b1a" : "#00d2ff"; ctx.lineWidth = 2.6; ctx.stroke();
+    }
+
+    ctx.strokeStyle = "rgba(255,255,255,0.22)"; ctx.lineWidth = 1.5;
+    for (let i = 0; i < lookCount; i += 3) {
+      const rp = railPoints[idx + i];
+      const jag = rp.vib > 0.4 ? Math.sin(i * 4.1) * rp.vib * 0.18 : 0;
+      const a = drawPoint(rp, Math.cos(rp.heading) * (-0.55 - jag), -0.35);
+      const b = drawPoint(rp, Math.cos(rp.heading) * (0.55 + jag), -0.35);
+      if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+    }
+
+    if (viewMode === "3rd") {
+      const seatBox = [
+        { x: -1.1, y: -0.2, z: -0.7 }, { x: 1.1, y: -0.2, z: -0.7 }, { x: 1.1, y: -0.2, z: 0.7 }, { x: -1.1, y: -0.2, z: 0.7 },
+        { x: -1.1, y: 0.9, z: -0.7 }, { x: 1.1, y: 0.9, z: -0.7 }, { x: 1.1, y: 0.9, z: -0.2 }, { x: -1.1, y: 0.9, z: -0.2 }
+      ].map(p => proj(rot3(rot3(p, smp.pitch * Math.PI / 180, smp.roll * Math.PI / 180), cam.pitch, cam.yaw), w, h, 560, cam.dist));
+      if (seatBox.every(Boolean)) {
+        const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+        ctx.strokeStyle = "#ff6b1a"; ctx.lineWidth = 3;
+        edges.forEach(([a, b]) => { ctx.beginPath(); ctx.moveTo(seatBox[a].x, seatBox[a].y); ctx.lineTo(seatBox[b].x, seatBox[b].y); ctx.stroke(); });
+      }
+    } else {
+      ctx.strokeStyle = "rgba(255,107,26,0.55)"; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(w * 0.15, h - 18); ctx.quadraticCurveTo(w * 0.5, h - 55, w * 0.85, h - 18); ctx.stroke();
+    }
+    ctx.restore();
+
+    document.getElementById("hudText").innerHTML =
+      `t = ${playhead.toFixed(2)}s / ${session.duration.toFixed(2)}s | View: ${viewMode === "3rd" ? "3rd Person" : "1st Person (Seat)"}<br>` +
+      `Pitch: ${smp.pitch.toFixed(1)}° | Roll: ${smp.roll.toFixed(1)}° | Vib: ${Math.round(smp.vib * 100)}% | Shock: ${smp.shock.toFixed(2)}g`;
+
+    mctx.clearRect(0, 0, miniCanvas.width, miniCanvas.height);
+    if (railPoints.length > 1) {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      railPoints.forEach(p => { if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x; if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z; });
+      const span = Math.max(10, maxX - minX, maxZ - minZ);
+      const mapP = p => ({ x: 16 + ((p.x - minX) / span) * (miniCanvas.width - 32), y: 12 + ((p.z - minZ) / span) * (miniCanvas.height - 24) });
+      for (let i = 1; i < railPoints.length; i++) {
+        const a = mapP(railPoints[i - 1]), b = mapP(railPoints[i]);
+        mctx.beginPath(); mctx.moveTo(a.x, a.y); mctx.lineTo(b.x, b.y);
+        mctx.strokeStyle = railPoints[i].vib > 0.55 ? "#ff6b1a" : "#00d2ff";
+        mctx.lineWidth = railPoints[i].vib > 0.55 ? 2.5 : 1.5; mctx.stroke();
+      }
+      const mp = mapP(cur);
+      mctx.fillStyle = "#fff"; mctx.beginPath(); mctx.arc(mp.x, mp.y, 4, 0, Math.PI * 2); mctx.fill();
+    }
+  }
+
+  function drawTimeline() {
+    const w = tlCanvas.width, h = tlCanvas.height;
+    tctx.fillStyle = "#0a0e14"; tctx.fillRect(0, 0, w, h);
+    if (!session.samples.length) return;
+    tctx.beginPath();
+    session.samples.forEach((s, i) => {
+      const x = (i / Math.max(1, session.samples.length - 1)) * w;
+      const y = h - 10 - s.vib * (h - 24);
+      if (i === 0) tctx.moveTo(x, y); else tctx.lineTo(x, y);
+    });
+    tctx.strokeStyle = "#00d2ff"; tctx.lineWidth = 2; tctx.stroke();
+    session.samples.forEach((s, i) => {
+      if (s.shock > 0) { tctx.fillStyle = "#f85149"; tctx.fillRect((i / Math.max(1, session.samples.length - 1)) * w - 1, 0, 3, h); }
+    });
+    const px = session.duration ? (playhead / session.duration) * w : 0;
+    tctx.strokeStyle = "#ff6b1a"; tctx.lineWidth = 2.5;
+    tctx.beginPath(); tctx.moveTo(px, 0); tctx.lineTo(px, h); tctx.stroke();
+  }
+
+  function processSensory(smp, now) {
+    if (!isPlaying) {
+      muteWind();
+      strobeEl.style.opacity = "0";
+      document.getElementById("hapMeter").style.width = "0%";
+      document.getElementById("strobeMeter").style.width = "0%";
+      return;
+    }
+
+    // 1. Haptics with hysteresis + cooldown
+    const hapSig = cfg.haptics.source === "shock" ? smp.shock
+                 : cfg.haptics.source === "vib"   ? smp.vib
+                 : Math.max(smp.shock * 0.45, smp.vib);
+    const hapOff = Math.max(0, cfg.haptics.thresh - cfg.haptics.tol);
+    if (!hapLatched && hapSig >= cfg.haptics.thresh) hapLatched = true;
+    else if (hapLatched && hapSig <= hapOff) hapLatched = false;
+    document.getElementById("hapMeter").style.width = Math.min(100, (hapSig / Math.max(0.1, cfg.haptics.thresh * 1.4)) * 100) + "%";
+    if (hapticsOn && hapLatched && now - lastHapTime >= cfg.haptics.cool) {
+      const pulse = Math.min(180, Math.round(45 + hapSig * 70));
+      fireVibrate(pulse, now);
+    }
+
+    // 2. Wind with hysteresis + clean auto-gate
+    const windOff = Math.max(0, cfg.wind.thresh - cfg.wind.tol);
+    if (!windLatched && smp.vib >= cfg.wind.thresh) windLatched = true;
+    else if (windLatched && smp.vib <= windOff) windLatched = false;
+    document.getElementById("windMeter").style.width = Math.min(100, smp.vib * 100) + "%";
+    if (windOn && windGain && windFilter && audioCtx) {
+      if (windLatched) {
+        const g = Math.min(cfg.wind.gain, smp.vib * cfg.wind.gain);
+        windGain.gain.setTargetAtTime(g, audioCtx.currentTime, 0.05);
+        windFilter.frequency.setTargetAtTime(250 + smp.vib * 950, audioCtx.currentTime, 0.05);
+        document.getElementById("windDiag").textContent = `state: active (gain ${g.toFixed(2)})`;
+      } else {
+        windGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.06);
+        document.getElementById("windDiag").textContent = `state: below tol (${smp.vib.toFixed(2)} <= ${windOff.toFixed(2)})`;
+      }
+    }
+
+    // 3. Strobe with hold tolerance & cooldown
+    document.getElementById("strobeMeter").style.width = Math.min(100, (smp.shock / Math.max(0.2, cfg.strobe.thresh * 1.5)) * 100) + "%";
+    if (strobeOn && smp.shock >= cfg.strobe.thresh && now - lastStrobeTime >= cfg.strobe.hold * 1.2) {
+      strobeUntil = now + cfg.strobe.hold;
+      lastStrobeTime = now;
+    }
+    if (strobeOn && now < strobeUntil) {
+      const rem = (strobeUntil - now) / cfg.strobe.hold;
+      strobeEl.style.opacity = String(cfg.strobe.opacity * rem);
+      document.getElementById("strobeDiag").textContent = `state: pulse (${Math.round(rem * 100)}%)`;
+    } else {
+      strobeEl.style.opacity = "0";
+      document.getElementById("strobeDiag").textContent = `state: idle (thresh ${cfg.strobe.thresh.toFixed(2)}g)`;
+    }
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.1, (now - lastFrameTime) / 1000);
+    lastFrameTime = now;
+    pollGamepad();
+    if (isPlaying && session.duration > 0) {
+      playhead += dt;
+      if (playhead >= session.duration) { playhead = 0; if (audioBuffer) startAudioPlayback(); }
+    }
+    const idx = session.samples.length ? Math.min(session.samples.length - 1, Math.floor((playhead / Math.max(0.01, session.duration)) * session.samples.length)) : 0;
+    const smp = session.samples[idx] || { pitch: 0, roll: 0, yaw: 0, vib: 0, shock: 0 };
+
+    processSensory(smp, now);
+    drawViz(smp, idx);
+    drawTimeline();
+    requestAnimationFrame(loop);
+  }
+
+  syncSensoryUI();
+  simulateRide();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
