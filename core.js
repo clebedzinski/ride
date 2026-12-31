@@ -5,15 +5,21 @@ const RideCore = (() => {
   const EPS = 1e-4;
 
   // Every effect a layer can drive. "full" is what 100% strength means.
+  // sudden = short hits. shape = patterns mold what's under them instead of adding on top.
+  const u = (name, group, color, o) => ({ name, group, color, bi: false, full: 100, unit: "%", start: 0.8, shape: true, ...o });
+  const tilt = (name, full, color, start) => ({ name, group: "Seat movement", color, bi: true, tilt: true, full, unit: "°", start });
+  const hit = (name, group, color) => u(name, group, color, { sudden: true, shape: false, start: 0.9 });
   const OUTS = {
-    pitch:  { name: "Tilt F/B", bi: true,  full: 60,  unit: "°", color: "#ff6b1a", start: 20 / 60 },
-    roll:   { name: "Lean L/R",      bi: true,  full: 60,  unit: "°", color: "#f5b83d", start: 20 / 60 },
-    yaw:    { name: "Swivel",        bi: true,  full: 180, unit: "°", color: "#c58bff", start: 45 / 180 },
-    shock:  { name: "Shock",         bi: false, full: 100, unit: "%", color: "#ff5c74", start: 0.9 },
-    rumble: { name: "Rumble",        bi: false, full: 100, unit: "%", color: "#3ddc97", start: 0.8 },
-    wind:   { name: "Wind",          bi: false, full: 100, unit: "%", color: "#00d2ff", start: 0.8 },
-    strobe: { name: "Strobe",        bi: false, full: 100, unit: "%", color: "#f4f7ff", start: 1 }
+    pitch: tilt("Tilt F/B", 60, "#ff6b1a", 20 / 60), roll: tilt("Lean L/R", 60, "#f5b83d", 20 / 60), yaw: tilt("Swivel", 180, "#c58bff", 45 / 180),
+    drop: u("Seat drop", "Seat movement", "#ff9e80", { shape: false }),
+    shock: hit("Shock", "Feel", "#ff5c74"), rumble: u("Rumble", "Feel", "#3ddc97"), feet: u("Foot shaker", "Feel", "#8bd450"), poke: hit("Back poke", "Feel", "#e879f9"), belt: u("Lap bar", "Feel", "#b8a07e"),
+    wind: u("Wind", "Air and water", "#00d2ff"), fanL: u("Left fan", "Air and water", "#56b4e9"), fanR: u("Right fan", "Air and water", "#7fd1f5"), air: hit("Air blast", "Air and water", "#a5f3fc"), mist: u("Mist", "Air and water", "#6fa8ff"),
+    heat: u("Warm / cold", "Air and water", "#ff8a5c", { bi: true, start: 0.6 }), scent: u("Scent", "Air and water", "#c0ca33"),
+    strobe: { ...hit("Strobe", "Light and fog", "#f4f7ff"), start: 1 }, light: u("Room lights", "Light and fog", "#ffe066"), fog: u("Fog", "Light and fog", "#aab6c4"),
+    bolt: hit("Lightning", "Weather", "#fff59d"), rain: u("Rain", "Weather", "#5c9dff"), snow: u("Snow", "Weather", "#e3f2fd"), hail: hit("Hail", "Weather", "#b3c7d6"), stars: { ...hit("Shooting stars", "Weather", "#ffd1f7") },
+    cam: u("Cameras", "Picture", "#ff7ac6", { shape: false, start: 1, cam: true })
   };
+  const CAMS = { free: "Orbit", chase: "Chase", side: "Side by side", front: "In front", top: "Top down", seat: "Front row", back: "Back row", faces: "Riders' faces", nose: "Nose of the car", wheel: "Wheel", under: "Under the track", drone: "Drone", heli: "Helicopter", ground: "Person in line", track: "Trackside" };
 
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const frac = x => x - Math.floor(x);
@@ -41,6 +47,7 @@ const RideCore = (() => {
   // "mid" patterns swing around the middle; on tilt layers they go both ways.
   const curve = (name, list, mid) => ({ name, group: "Curves", len: 4, mid, f: u => keys(list, u) });
   const PATTERNS = {
+    cam:     { name: "Camera", group: "", hidden: true, len: 4, f: () => 1 },
     steady:  { name: "Steady", group: "Curves", len: 3, f: () => 1 },
     ramp:    curve("Ramp Up", [[0, 0], [0.25, 0], [0.7, 1], [1, 1]]),
     ease:    curve("Ease Off", [[0, 1], [0.3, 1], [0.75, 0], [1, 0]]),
@@ -157,11 +164,13 @@ const RideCore = (() => {
     return map;
   }
   // side: "pic" = what you see, "seat" = what you feel
+  const ZERO = new Float32Array(1);
   function compile(ride, pool, out, side) {
     const O = OUTS[out], n = Math.max(1, Math.ceil(ride.duration * HZ) + 1), buf = new Float32Array(n);
-    const solo = ride.layers.some(l => l.solo), tiltPic = O.bi && side === "pic", jobs = [];
+    if (!ride.layers.some(l => l.out === out && l.clips.length)) return ZERO;
+    const solo = ride.layers.some(l => l.solo), tiltPic = (O.tilt || O.cam) && side === "pic", jobs = [];
     // On steady effects a pattern shapes what's under it. Sudden ones (shock, strobe) just add hits.
-    const shapes = out === "rumble" || out === "wind";
+    const shapes = !!O.shape;
     for (const l of ride.layers) {
       if (l.out !== out || l.mute || (solo && !l.solo && !tiltPic)) continue;
       const hosts = hostsOf(l);
@@ -257,7 +266,7 @@ const RideCore = (() => {
   // or changes for steady ones. Silent stretches are left empty. What you feel stays the same.
   function breakClip(l, c, pool) {
     const n = Math.floor(c.len * HZ + 1e-6), at = l.clips.indexOf(c); if (!c.data || n < 10 || at < 0) return;
-    const bi = OUTS[l.out].bi, sudden = l.out === "shock" || l.out === "strobe", v = new Float32Array(n), sum = new Float64Array(n + 1), cuts = []; let top = 0.001;
+    const bi = OUTS[l.out].bi, sudden = OUTS[l.out].sudden, v = new Float32Array(n), sum = new Float64Array(n + 1), cuts = []; let top = 0.001;
     for (let i = 0; i < n; i++) { v[i] = Math.abs(rawAt(c, i / HZ, bi, pool)); top = Math.max(top, v[i]); }
     for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + v[i] / top;
     const avg = (a, b) => { a = Math.max(0, a); b = Math.min(n, b); return b > a ? (sum[b] - sum[a]) / (b - a) : 0; };
@@ -304,7 +313,8 @@ const RideCore = (() => {
     return ride;
   }
   function pack(ride, pool) {
-    const used = {}; for (const l of ride.layers) for (const c of l.clips) if (c.data && pool[c.data]) used[c.data] = pool[c.data];
+    const used = {}, keep = l => { for (const c of l.clips) if (c.data && pool[c.data]) used[c.data] = pool[c.data]; };
+    ride.layers.forEach(keep); (ride.forks || []).forEach(f => f.alt.forEach(keep));
     return { ...ride, data: used };
   }
   function unpack(obj, pool) {
@@ -320,21 +330,42 @@ const RideCore = (() => {
     for (const id in obj.data || {}) { const d = obj.data[id]; if (d && d.hz > 0 && Array.isArray(d.v) && d.v.length) pool[id] = { hz: d.hz, bi: !!d.bi, v: d.v.map(x => Number.isFinite(x) ? x : 0) }; }
     const ride = newRide({ ...base, duration: Math.min(obj.duration, 7200), pieces: !!obj.pieces, music: obj.music && typeof obj.music === "object" ? { name: text(obj.music.name), offset: +obj.music.offset || 0 } : null });
     if (ride.music && Array.isArray(obj.music.segs)) ride.music.segs = obj.music.segs.filter(s => s && s.start >= 0 && s.len > 0 && s.src >= 0).map(s => ({ id: newId("s"), start: s.start, len: s.len, src: s.src }));
-    for (const l of obj.layers) {
-      if (!l || !OUTS[l.out]) continue;
-      const L = makeLayer(l.out, { name: text(l.name) || OUTS[l.out].name, mute: !!l.mute, solo: !!l.solo, lock: !!l.lock, fold: !!l.fold });
-      for (const c of Array.isArray(l.clips) ? l.clips : []) {
+    const readClips = (L, list) => {
+      for (const c of Array.isArray(list) ? list : []) {
         const ok = c && c.len > 0 && c.start >= 0 && (c.data ? pool[c.data] : c.pat === "draw" ? Array.isArray(c.pts) && c.pts.length > 1 : PATTERNS[c.pat]);
         if (!ok) continue;
         const o = makeClip({}); for (const k in o) if (typeof c[k] === typeof o[k]) o[k] = c[k];
         o.id = newId("c"); if (c.data) o.data = c.data; else { o.pat = c.pat; o.pl = c.pl > 0 ? c.pl : c.len * o.k; if (c.pts) o.pts = c.pts.map(x => clamp(+x || 0, 0, 1)); if (c.mid) o.mid = true; }
-        if (typeof c.link === "string") o.link = c.link;
+        if (typeof c.link === "string") o.link = c.link; if (CAMS[c.cam]) o.cam = c.cam; if (/^#[0-9a-f]{6}$/i.test(c.color)) o.color = c.color;
         L.clips.push(o);
       }
-      ride.layers.push(L);
-    }
+      return L;
+    };
+    const ids = {};
+    for (const l of obj.layers) { if (!l || !OUTS[l.out]) continue; const L = readClips(makeLayer(l.out, { name: text(l.name) || OUTS[l.out].name, mute: !!l.mute, solo: !!l.solo, lock: !!l.lock, fold: !!l.fold }), l.clips); ids[l.id] = L.id; ride.layers.push(L); }
+    if (obj.video && typeof obj.video === "object") { ride.video = { name: text(obj.video.name), segs: (Array.isArray(obj.video.segs) ? obj.video.segs : []).filter(s => s && s.start >= 0 && s.len > 0 && s.src >= 0).map(s => ({ id: newId("s"), start: s.start, len: s.len, src: s.src })) }; if (/^[\w-]{11}$/.test(obj.video.yt)) ride.video.yt = obj.video.yt; }
+    if (Array.isArray(obj.forks)) ride.forks = obj.forks.filter(f => f && f.b > f.a && f.a >= 0 && Array.isArray(f.alt)).map(f => ({ id: newId("f"), a: f.a, b: f.b, names: [text(f.names?.[0]) || "Left", text(f.names?.[1]) || "Right"], def: f.def ? 1 : 0, alt: f.alt.filter(r => r && OUTS[r.out]).map(r => ({ layer: ids[r.layer] || null, out: r.out, clips: readClips({ clips: [] }, r.clips).clips })) }));
+    if (typeof obj.lib === "string") ride.lib = obj.lib; if (obj.editLock && typeof obj.editLock.hash === "string" && typeof obj.editLock.salt === "string") ride.editLock = { salt: obj.editLock.salt, hash: obj.editLock.hash };
+    if (Array.isArray(obj.keep)) ride.keep = obj.keep.filter(k => k && k.b > k.a && k.a >= 0).map(k => ({ a: k.a, b: k.b }));
+    if (obj.video?.len > 0 && ride.video) ride.video.len = +obj.video.len;
+    if (obj.play && typeof obj.play === "object") ride.play = JSON.parse(JSON.stringify(obj.play));
     return ride;
   }
+
+  // Columns of values (HZ per second, -1..1) straight into layers.
+  function fromColumns(cols, dur, pool, base) {
+    const ride = newRide({ ...base, duration: dur });
+    for (const out in OUTS) { const v = cols[out]; if (!v || !v.some(x => Math.abs(x) > 0.012)) continue; ride.layers.push(makeLayer(out, { clips: [makeClip({ len: Math.min(dur, v.length / HZ), data: addData(pool, v, HZ, OUTS[out].bi) })] })); }
+    return ride;
+  }
+  // A split in the track: between a and b the other side has its own set of pieces.
+  function swapFork(ride, f) {
+    const old = [];
+    for (const l of ride.layers) { const mine = carve(l, f.a, f.b), gone = new Set(mine); if (mine.length) old.push({ layer: l.id, out: l.out, clips: mine }); l.clips = l.clips.filter(c => !gone.has(c)); }
+    for (const r of f.alt) { let l = ride.layers.find(x => x.id === r.layer) || ride.layers.find(x => x.out === r.out); if (!l) { l = makeLayer(r.out); ride.layers.push(l); } l.clips.push(...r.clips); }
+    f.alt = old; f.names.reverse(); f.flipped = !f.flipped;
+  }
+  function takeForks(ride, ids) { const r = JSON.parse(JSON.stringify(ride)); for (const f of r.forks || []) if (ids.has(f.id)) swapFork(r, f); return r; }
 
   // The track follows the tilt you SEE. Climbs slow the car down, drops speed it up.
   const RAIL_HZ = 20;
@@ -378,7 +409,7 @@ const RideCore = (() => {
     return s.length > 1 ? fromSamples(s, pool, { name }) : null;
   }
 
-  return { HZ, RAIL_HZ, OUTS, PATTERNS, SCENES, clamp, noise, newId, makeClip, makeLayer, newRide, addData, dataLen, rawAt, compile, at, isWhole, findClip,
+  return { HZ, RAIL_HZ, OUTS, CAMS, PATTERNS, hash, keys, smooth, boxBlur, fromColumns, swapFork, takeForks, SCENES, clamp, noise, newId, makeClip, makeLayer, newRide, addData, dataLen, rawAt, compile, at, isWhole, findClip,
     splitClip, clearRange, carve, convert, pasteRange, grow, breakClip, toPieces, syncLinks, vary, fromSamples, pack, unpack, buildRail, simulated, fromMusic, hostsOf, buzzSpan };
 })();
 if (typeof module !== "undefined") module.exports = RideCore;

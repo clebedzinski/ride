@@ -22,7 +22,7 @@ button.ok { background:#1b6a35; border-color:var(--ok); color:#fff; }
 button.bad { background:#5f1a1a; border-color:var(--bad); }
 button.sm { min-height:36px; padding:4px 10px; font-size:13px; }
 :focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
-input[type=text],input[type=number],select,textarea { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; min-height:42px; font-size:16px; }
+input[type=text],input[type=password],input[type=number],select,textarea { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; min-height:42px; font-size:16px; }
 input[type=range] { width:100%; height:34px; accent-color:var(--accent); touch-action:pan-y; }
 h2 { font-size:17px; } h3 { font-size:15px; margin-top:4px; }
 .muted { color:var(--muted); font-size:13px; }
@@ -33,7 +33,7 @@ header { background:var(--panel); border-bottom:1px solid var(--line); padding:1
 .top h1 { font-size:17px; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .tabs { display:flex; gap:4px; overflow-x:auto; margin-top:8px; scrollbar-width:none; }
-.tab { background:none; border:0; border-bottom:3px solid transparent; border-radius:0; color:var(--muted); flex:none; }
+.tab { padding:6px 9px; background:none; border:0; border-bottom:3px solid transparent; border-radius:0; color:var(--muted); flex:none; }
 .tab.active { color:var(--text); border-color:var(--accent); }
 main { max-width:1300px; margin:0 auto; padding:10px; }
 .view { display:none; } .view.active { display:grid; gap:10px; }
@@ -56,11 +56,12 @@ main { max-width:1300px; margin:0 auto; padding:10px; }
 .hrow button { min-height:0; padding:0 4px; font-size:12.5px; border-radius:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .hname { background:none; border:0; text-align:left; }
 .hrow .ms { display:grid; grid-template-columns:1fr 1fr; gap:3px; } .hrow .ms button { font-size:11.5px; }
-#corner { height:70px; padding:6px 4px; display:grid; align-content:end; } #corner button { padding:2px 4px; font-size:12px; }
+#corner { padding:6px 4px; display:grid; align-content:end; } #corner button { padding:2px 4px; font-size:12px; }
 #lanes { width:100%; display:block; touch-action:none; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; }
 .seg { display:inline-flex; } .seg button { border-radius:0; margin-left:-1px; } .seg button:first-child { border-radius:8px 0 0 8px; } .seg button:last-child { border-radius:0 8px 8px 0; }
 #selPanel { border-color:var(--cyan); }
+#editCard .tools { position:sticky; top:0; z-index:20; background:var(--panel); padding:6px 0; margin:-6px 0; } #bMore { grid-column:1/-1; min-height:32px; padding:2px; font-size:13px; }
 .tools { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; } .tools button { padding:4px 2px; font-size:13.5px; min-height:44px; }
 .minis { display:grid; gap:2px 18px; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); }
 .mini label { display:flex; justify-content:space-between; font-size:13px; } .mini output { font-variant-numeric:tabular-nums; }
@@ -90,6 +91,22 @@ dialog::backdrop { background:#000a; }
 #pad { width:100%; height:200px; background:var(--bg); border:1px solid var(--line); border-radius:10px; touch-action:none; }
 .note { display:flex; gap:8px; align-items:center; border-top:1px solid var(--line); padding:6px 0; font-size:14px; } .note span { flex:1; overflow-wrap:anywhere; }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; text-align:center; } .stats b { display:block; font-size:17px; font-variant-numeric:tabular-nums; } .stats span { font-size:12px; color:var(--muted); }
+.file { display:block; margin-top:6px; max-width:100%; } .camsel { display:flex; align-items:center; gap:8px; flex:1; min-width:210px; } .camsel span { flex:none; } .camsel select { min-height:42px; padding:6px 8px; }
+summary { cursor:pointer; padding:9px 0; font-weight:600; font-size:14.5px; } details { border-top:1px solid var(--line); } details > div, details > label { margin-bottom:8px; }
+.sw { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px 14px; } .sw label { display:flex; gap:9px; align-items:center; font-size:14px; min-height:34px; } input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent); flex:none; }
+.places { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:7px; } .place { padding:0 0 6px; overflow:hidden; font-size:12.5px; line-height:1.25; display:grid; gap:5px; align-content:start; } .place i { display:block; height:44px; }
+#film, #yt { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#000; z-index:2; } #yt iframe { width:100%; height:100%; border:0; } .stage.corner #film, .stage.corner #yt { inset:auto 8px 8px auto; width:42%; height:40%; border-radius:8px; }
+#hud, #map { z-index:3; }
+#virt, #thrill { width:100%; height:230px; display:block; background:#080b10; border-radius:10px; } #thrill { height:96px; }
+.brow { display:grid; grid-template-columns:22px 1fr 1fr auto; gap:8px; align-items:center; font-size:14px; border-top:1px solid var(--line); min-height:44px; } .brow input[type=range] { height:30px; }
+.rlist { display:grid; gap:8px; } .rrow { display:grid; grid-template-columns:84px 1fr; gap:10px; border-top:1px solid var(--line); padding-top:8px; } .rrow img, .rrow .noimg { width:84px; height:60px; object-fit:cover; border-radius:8px; background:var(--panel2); }
+.crow { display:grid; grid-template-columns:1fr auto; gap:6px 10px; align-items:center; border-top:1px solid var(--line); padding:8px 0; } .crow > .muted { grid-column:1/-1; }
+#chat { max-height:210px; overflow-y:auto; display:grid; gap:4px; font-size:14px; } #chat b { color:var(--cyan); } .faces { display:flex; gap:6px; flex-wrap:wrap; } .faces video { width:96px; height:72px; object-fit:cover; border-radius:8px; background:#000; transform:scaleX(-1); }
+body.riding { overflow:hidden; } body.riding #stage { position:fixed; inset:0; z-index:60; border:0; border-radius:0; background:#000; } body.riding #viz { height:100%; } body.riding #map, body.riding #hud { display:none; }
+#rideUI { position:absolute; inset:0; z-index:5; display:grid; grid-template-rows:auto 1fr auto; pointer-events:none; padding:12px 12px calc(14px + env(safe-area-inset-bottom)); } #rideUI > * { min-width:0; } #rideUI button { pointer-events:auto; background:#161b22d9; } #rideUI .big { min-height:64px; font-size:17px; flex:1; touch-action:none; user-select:none; -webkit-user-select:none; }
+#rideUI .mid { align-self:center; justify-self:center; text-align:center; } .banner { font-size:clamp(22px,7vw,44px); font-weight:800; text-shadow:0 2px 14px #000; text-wrap:balance; } .toastc { display:inline-block; background:#0d1117e0; border:1px solid var(--accent); border-radius:12px; padding:9px 16px; font-size:16px; font-weight:600; margin-top:8px; }
+.choice { display:flex; gap:12px; justify-content:center; } .choice span { background:#0d1117d9; border:2px solid var(--line); border-radius:12px; padding:12px 18px; font-size:18px; font-weight:700; } .choice span.on { border-color:#ffe14d; color:#ffe14d; }
+.vbar { height:5px; background:#fff2; border-radius:9px; overflow:hidden; } .vbar i { display:block; height:100%; background:var(--accent); }
 body.big #stageCard { display:none; } body.big { --rowh:62px; }
 @media (max-height:480px) and (orientation:landscape) { header h1 { display:none; } #viz { height:62vh; } body { padding-bottom:104px; } #player .in { grid-template-columns:3fr 2fr; column-gap:14px; } #seek { grid-column:1/-1; } .vol { margin:0; } }
 @media (min-width:700px) { #player .in { grid-template-columns:3fr 2fr; column-gap:18px; } #seek { grid-column:1/-1; } .vol { margin:0; } body { padding-bottom:120px; } .tools { grid-template-columns:repeat(10,minmax(0,1fr)); } }
@@ -109,8 +126,8 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
     </div>
   </div>
   <nav class="tabs">
-    <button class="tab active" data-tab="ride">Ride</button><button class="tab" data-tab="feel">Feel</button><button class="tab" data-tab="record">Record</button>
-    <button class="tab" data-tab="music">Music</button><button class="tab" data-tab="controls">Controls</button><button class="tab" data-tab="files">Files</button>
+    <button class="tab active" data-tab="ride">Ride</button><button class="tab" data-tab="create">Create</button><button class="tab" data-tab="look">Look</button>
+    <button class="tab" data-tab="feel">Feel</button><button class="tab" data-tab="riders">Riders</button><button class="tab" data-tab="files">Files</button>
   </nav>
 </header>
 <div id="msg" role="status"></div>
@@ -118,24 +135,22 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
 <main>
 <section id="tab-ride" class="view active">
   <div class="card" id="stageCard">
-    <div class="stage"><canvas id="viz"></canvas><div id="hud"></div><canvas id="map"></canvas></div>
+    <div class="stage" id="stage"><canvas id="viz"></canvas><video id="film" playsinline hidden></video><div id="yt" hidden></div><div id="hud"></div><canvas id="map"></canvas><div id="rideUI" hidden></div></div>
+    <div class="row"><button class="go" id="btnRide">Ride it full screen</button><label class="camsel"><span class="muted">Camera</span><select id="camPick"></select></label><button class="sm" id="btnDirector" hidden></button></div>
+    <div class="row"><button class="sm" id="btnOrbit">Look by moving phone</button><button class="sm" id="btnRecenter" hidden>Re-center</button><button class="sm" id="btnInvert" hidden></button><button class="sm" id="btnFilm" hidden></button></div>
     <div id="outs" aria-label="What the ride is doing right now"></div>
-    <div class="row">
-      <button class="sm" id="btnView"></button>
-      <button class="sm" data-cam="0.6,0.35,9.5">Angle</button><button class="sm" data-cam="0,0.3,9">Behind</button><button class="sm" data-cam="3.1416,0.2,9">Front</button><button class="sm" data-cam="1.5708,0.12,9.5">Side</button><button class="sm" data-cam="0,1.3,14">Top</button>
-      <button class="sm" id="btnOrbit">Look by moving phone</button><button class="sm" id="btnRecenter" hidden>Re-center</button><button class="sm" id="btnInvert" hidden></button>
-    </div>
   </div>
 
   <div class="card" id="editCard">
     <div class="tools">
       <button id="bSelect">Select</button><button id="bMove" disabled>Move</button><button id="bSplit">Split</button><button id="bEdit" disabled>Edit</button><button id="bDel" disabled>Delete</button>
       <button id="bCopy" disabled>Copy</button><button id="bCut" disabled>Cut</button><button id="bPaste" disabled>Paste</button><button id="btnUndo" disabled>Undo</button><button id="btnRedo" disabled>Redo</button>
+      <button class="sm" id="bMore" disabled>More for this selection</button>
     </div>
     <div class="tl"><div id="heads"></div><canvas id="lanes"></canvas></div>
     <div class="row"><button class="go" id="btnAddPat">+ Add pattern</button><button class="sm" id="zoomOut" aria-label="Zoom out">−</button><button class="sm" id="zoomIn" aria-label="Zoom in">+</button><button class="sm" id="zoomFit">Fit</button></div>
     <p class="muted" id="tlHint"></p>
-    <div class="row"><button class="sm" id="btnAddLayer">+ Add layer</button><button class="sm" id="btnBig">Bigger editor</button><button class="sm" id="btnTrim">End ride at cursor</button></div>
+    <div class="row"><button class="sm" id="btnAddLayer">+ Add layer</button><button class="sm" id="btnFold"></button><button class="sm" id="btnBig">Bigger editor</button><button class="sm" id="btnTrim">End ride at cursor</button></div>
   </div>
   <div class="card" id="selPanel" hidden></div>
 
@@ -146,51 +161,37 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
   </div>
 </section>
 
+<section id="tab-create" class="view"><div class="grid" id="create">
+  <div class="card" id="srcCard"><h2>1. Start with a sound or video</h2>
+    <label>Song or sound file<input type="file" id="audioFile" accept="audio/*" class="file" /></label>
+    <label>Video file<input type="file" id="videoFile" accept="video/*" class="file" /></label>
+    <div class="row" style="flex-wrap:nowrap"><input type="text" id="ytLink" placeholder="YouTube link" aria-label="YouTube link" /><button id="btnYT">Load</button></div>
+    <div class="muted" id="audioStatus">No sound loaded. That's fine: a ride can be made without one.</div><div id="srcMore"></div>
+    <details><summary>Song settings</summary><label>Start the song this many seconds in<input type="number" id="audioOffset" min="0" step="0.5" value="0" /></label><div id="musicCtl"></div></details>
+  </div>
+  <div class="card" id="genCard"></div><div class="card" id="recCard"></div><div class="card" id="waysCard"></div>
+</div></section>
+<section id="tab-look" class="view"><div class="grid" id="look"></div></section>
 <section id="tab-feel" class="view">
+  <div class="grid"><div class="card" id="virtCard"></div><div class="card" id="boardCard"></div></div>
   <div class="muted">The −/+ box beside each slider adds randomness. A buzz length of 200 with ±50 gives a different length from 150 to 250 each time. At ±0 it does exactly what you set.</div>
   <div class="grid" id="feel"></div>
-</section>
-
-<section id="tab-record" class="view"><div class="grid">
-  <div class="card">
-    <h2>Record with your phone</h2>
-    <p class="muted">Hold or mount the phone the way it should count as level, then start. The recording becomes layers you can edit. It replaces the ride that's open, and Undo brings that back.</p>
-    <div class="row"><button class="go" id="btnRec">Start recording</button><button id="btnSim">Load 30s sample ride</button></div>
-    <div class="stats"><div><b id="stN">0</b><span>readings</span></div><div><b id="stT">0.0s</b><span>length</span></div><div><b id="stG">0.00g</b><span>biggest hit</span></div><div><b id="stV">0%</b><span>roughest</span></div></div>
-    <div class="row" style="flex-wrap:nowrap"><input type="text" id="liveNote" placeholder="Note while recording" aria-label="Note while recording" /><button id="btnLive">Stamp</button></div>
-  </div>
-  <div class="card" id="recCtl"></div>
-</div></section>
-
-<section id="tab-music" class="view"><div class="grid">
-  <div class="card">
-    <h2>Music</h2>
-    <label>Pick a song or sound file<input type="file" id="audioFile" accept="audio/*" style="display:block;margin-top:6px;max-width:100%" /></label>
-    <div class="muted" id="audioStatus">No music loaded.</div>
-    <label>Start the song this many seconds in<input type="number" id="audioOffset" min="0" step="0.5" value="0" /></label>
-    <div class="row"><button class="go" id="btnFromMusic">Make a new ride from it</button><button id="btnOverlay">Add it to this ride</button><button id="btnPeaks">Note the loud peaks</button></div>
-  </div>
-  <div class="card" id="musicCtl"></div>
-</div></section>
-
-<section id="tab-controls" class="view"><div class="grid">
+  <div class="grid"><div class="card" id="devCard"></div>
   <div class="card"><h2>Vibration check</h2>
     <p class="muted">Tap the button. You should feel three strong buzzes. If you feel nothing, your phone is blocking it: turn off <b>Silent</b>, <b>Do not disturb</b> and <b>Power saving</b>, then open <b>Settings → Sounds and vibration → Vibration intensity</b> and slide everything up.</p>
     <div class="row"><button id="btnTest">Test vibration</button></div><div id="hapMsg" class="muted" role="status"></div></div>
   <div class="card" id="padCtl"><h2>Game controller</h2><p class="muted" id="gpStatus">None found. Connect one and press any button.</p></div>
-  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>Home: back to the beginning. Comma and period: skip to the previous or next piece edge.<br>S: split at the cursor. Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste. Delete: remove the selection. Esc: deselect.</p></div>
-</div></section>
-
-<section id="tab-files" class="view"><div class="grid">
+  <div class="card"><h2>Mouse and keyboard</h2><p class="muted">Drag the picture to look around. Scroll or pinch to zoom.<br>Space: play or pause. Arrow keys: move the camera.<br>Home: back to the beginning. Comma and period: skip to the previous or next piece edge.<br>S: split at the cursor. Ctrl+Z: undo. Ctrl+C, X, V: copy, cut, paste. Delete: remove the selection. Esc: deselect.</p></div></div>
+</section>
+<section id="tab-riders" class="view"><div class="grid" id="riders"></div></section>
+<section id="tab-files" class="view"><div class="grid" id="files">
   <div class="card"><h2>This ride</h2>
     <label>Name<input type="text" id="rideName" /></label><label>Notes<input type="text" id="rideNotes" /></label>
-    <div class="muted" id="saveState">Your ride and settings save on this device by themselves.</div>
-    <div class="row"><button class="go" id="btnSave">Save ride file</button><button id="btnCSV">Save as spreadsheet</button></div>
-    <p class="muted">Ride files hold the effects, not the song.</p></div>
+    <div class="muted" id="saveState">Your ride and settings save on this device by themselves.</div><div id="fileMore" style="display:grid;gap:10px"></div></div>
   <div class="card"><h2>Open or start</h2>
-    <label>Open a ride file<input type="file" id="rideFile" accept=".json,application/json" style="display:block;margin-top:6px;max-width:100%" /></label>
+    <label>Open a ride file<input type="file" id="rideFile" accept=".json,.ride,application/json" class="file" /></label>
     <label>New blank ride, in seconds<input type="number" id="blankLen" min="5" max="3600" value="60" /></label>
-    <div class="row"><button id="btnBlank">Start blank ride</button></div>
+    <div class="row"><button id="btnBlank">Start blank ride</button><button id="btnSim">Load sample ride</button></div>
     <p class="muted">Opening or starting a ride replaces the one on screen. Undo brings it back.</p></div>
 </div></section>
 </main>
@@ -214,8 +215,18 @@ body.big #stageCard { display:none; } body.big { --rowh:62px; }
   </div>
 </div></div>
 <dialog id="dlg"></dialog>
+<script src="lib/three.min.js"></script>
 <script src="core.js"></script>
+<script src="gen.js"></script>
+<script src="places.js"></script>
+<script src="scene.js"></script>
 <script src="view.js"></script>
 <script src="app.js"></script>
+<script src="look.js"></script>
+<script src="board.js"></script>
+<script src="create.js"></script>
+<script src="riders.js"></script>
+<script src="files.js"></script>
+<script>App.boot();</script>
 </body>
 </html>

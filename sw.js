@@ -1,6 +1,6 @@
 // Newest version when online, saved copy when offline.
-const CACHE = "ride-v7";
-const FILES = ["rider.html", "core.js", "view.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "ride-v8";
+const FILES = ["rider.html", "core.js", "gen.js", "places.js", "scene.js", "view.js", "app.js", "look.js", "board.js", "create.js", "riders.js", "files.js", "lib/three.min.js", "lib/peerjs.min.js", "lib/qrcode.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
