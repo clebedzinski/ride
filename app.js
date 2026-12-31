@@ -235,17 +235,23 @@ const spread = () => { const p = [...ptrs.values()]; return Math.hypot(p[0][0] -
 const tick = n => { if (set.haptics && !playing) buzz(n); };
 function snapTo(x, skip) { let best = x, d = 8 / view.pps; const go = s => { const e = Math.abs(s - x); if (e < d) { d = e; best = s; } }; go(t); go(0); go(ride.duration); for (const l of ride.layers) for (const c of l.clips) if (!skip.has(c.id)) { go(c.start); go(c.start + c.len); } for (const s of segs()) if (!skip.has(s.id)) { go(s.start); go(s.start + s.len); } return best; }
 
+// While seeking, the cursor grabs the start or end of any piece in the row under your finger.
+function stickyT(x) {
+  const y = middle()?.[1] ?? 0, l = rowAt(y), list = l ? l.clips : segs(); let best = null, d = G.moved ? 9 : 18;
+  for (const c of list) for (const e of [c.start, c.start + c.len]) { const q = Math.abs(X(e) - x); if (q < d) { d = q; best = e; } }
+  if (best !== null && best !== G.stuck) tick(12); G.stuck = best; return best ?? T(x);
+}
 function startSeek(x) {
-  clearTimeout(G.timer); Object.assign(G, { mode: "seek", zooms: 0, home: { pps: view.pps, fit: view.fit }, x, hold: x }); view.follow = true; scrubbing = true; song.pause(); seek(T(x)); armZoom();
+  clearTimeout(G.timer); Object.assign(G, { mode: "seek", zooms: 0, home: { pps: view.pps, fit: view.fit }, x, hold: x, stuck: null }); view.follow = true; scrubbing = true; song.pause(); seek(stickyT(x)); armZoom();
 }
 function armZoom() {        // finger resting for two seconds: zoom in for finer control, again and again
   clearTimeout(G.timer); G.hold = G.x;
-  G.timer = setTimeout(() => { if (G.mode !== "seek") return; const pps = Math.min(MAXPPS, (view.zoomTo?.pps || view.pps) * 4); if (pps > view.pps * 1.05) { view.fit = false; view.zoomTo = { pps, x: G.x }; G.zooms++; tick(25); } armZoom(); }, HOLD);
+  G.timer = setTimeout(() => { if (G.mode !== "seek") return; const pps = Math.min(MAXPPS, (view.zoomTo?.pps || view.pps) * 4); if (pps > view.pps * 1.05) { view.fit = false; view.zoomTo = { pps, x: X(t) }; G.zooms++; tick(25); } armZoom(); }, HOLD);
 }
 function edgeScroll(dt) {   // near the edge while seeking or moving: keep sliding along
   if (G.mode !== "seek" && G.mode !== "drag") return; const p = ptrs.size && middle(); if (!p) return; const x = p[0], m = 26, d = x < m ? (x - m) / m : x > W - m ? (x - W + m) / m : 0;
   if (!d || view.zoomTo || (G.mode === "seek" && !G.moved)) return; const was = view.t0; view.t0 += clamp(d, -1, 1) * dt * W * 0.6 / view.pps; limitView(); if (view.t0 === was) return; laneDirty = true;
-  if (G.mode === "seek") { seek(T(clamp(x, 0, W))); armZoom(); } else moveBy();
+  if (G.mode === "seek") { seek(stickyT(clamp(x, 0, W))); armZoom(); } else moveBy();
 }
 function startDrag(edge) {
   const p = picked(), list = withRiders(p).filter(x => !x.l.lock); clearTimeout(G.timer);
@@ -295,7 +301,7 @@ lanes.addEventListener("pointermove", e => {
   if (G.mode === "tap") { if (Math.hypot(dx, dy) < STILL) return; clearTimeout(G.timer); G.mode = Math.abs(dx) > Math.abs(dy) ? "pan" : "scroll"; }
   if (G.mode === "pan") { view.fit = false; view.follow = false; view.t0 = G.v0 - dx / view.pps; laneDirty = true; }
   else if (G.mode === "scroll") scrollTo(0, G.sy - dy);
-  else if (G.mode === "seek") { G.x = x; if (Math.abs(x - G.hold) > STILL) { G.moved = true; armZoom(); } if (!view.zoomTo) seek(T(clamp(x, 0, W))); }
+  else if (G.mode === "seek") { G.x = x; if (Math.abs(x - G.hold) > STILL) { G.moved = true; armZoom(); } if (!view.zoomTo && G.moved) seek(stickyT(clamp(x, 0, W))); }
   else if (G.mode === "two") {
     if (ptrs.size < 2) return; const d = spread(); if (!G.moved && Math.hypot(dx, dy) < 12 && Math.abs(d - G.d0) < 22) return; G.moved = true; clearTimeout(G.timer); view.fit = false; view.follow = false;
     if (!G.pinch && Math.abs(d - G.d0) > 40) { G.pinch = d; G.pps = view.pps; G.at = T(x); }
